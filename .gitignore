@@ -1,0 +1,25 @@
+/data/
+*.sqlite*
+/target/
+*.log
+.env
+.env.*
+!.env.example
+.DS_Store
+*.har
+*.har.*
+*.pem
+*.key
+*.admin-token
+*auth.json
+*.db
+*.db-*
+/restored/
+/backups/
+/.deploy/
+node_modules/
+__pycache__/
+*.pyc
+
+# Machine-specific deployment files
+/deploy/*known_hosts

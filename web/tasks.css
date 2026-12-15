@@ -1,0 +1,589 @@
+/* Shared task cards in platform settings and the personal game account. */
+.taskPair,
+.authFacts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.task,
+.portal,
+.gameDetails {
+  min-width: 0;
+  display: grid;
+  gap: 16px;
+}
+.task {
+  --tone: var(--accent);
+  align-content: start;
+  grid-template-columns: minmax(0, 1fr);
+}
+.authTask {
+  --tone: #acacff;
+}
+.task .spread {
+  min-height: 32px;
+}
+.task h2 .icon {
+  color: var(--tone);
+}
+.task p,
+.portal p,
+#range p {
+  font-size: 13px;
+  line-height: 1.65;
+  color: #a8b7c6;
+  margin: 0;
+}
+.task small,
+.portal small {
+  font-size: 12px;
+}
+.task .spread > small,
+.taskSummary {
+  color: var(--tone);
+}
+.taskSummary.invalid {
+  color: var(--coral);
+}
+.taskFields,
+.picks,
+.registration,
+.switch,
+.portal h2,
+.notice strong,
+.saveRow,
+.clockInfo,
+.rangeFields,
+.detailBar,
+.manualAuth,
+#range h2,
+.roleMeta,
+.visitRule {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.taskFields,
+.rangeFields {
+  align-items: end;
+}
+.taskFields label {
+  flex: 1;
+}
+.minuteInput {
+  position: relative;
+}
+.minuteInput span {
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 12px;
+  color: var(--muted);
+}
+.minuteInput input {
+  height: 42px;
+  padding-right: 45px;
+  font-variant-numeric: tabular-nums;
+}
+.picks {
+  gap: 6px;
+}
+.workspace .picks button {
+  padding: 0 12px;
+  height: 42px;
+}
+.picks [aria-pressed="true"] {
+  background: #afa5ff15;
+  border-color: #afa5ff75;
+  color: var(--tone);
+}
+#config .task {
+  align-content: normal;
+  gap: 12px;
+  grid-template-rows: auto auto 1fr auto;
+}
+#config .authTask {
+  grid-template-rows: auto auto 1fr auto auto;
+}
+#config .task p {
+  margin-top: -6px;
+}
+.visitRule,
+.plan {
+  background: linear-gradient(
+    105deg,
+    color-mix(in srgb, var(--tone) 10%, transparent),
+    color-mix(in srgb, var(--tone) 3%, transparent)
+  );
+  border-radius: 9px;
+  color: var(--tone);
+}
+.visitRule {
+  padding: 15px 24px;
+  gap: 22px;
+  min-height: 104px;
+}
+.visitRule strong {
+  font-size: 40px;
+  letter-spacing: -1px;
+  line-height: 1.25;
+}
+.visitRule strong span {
+  font-size: 15px;
+  font-weight: 500;
+}
+.visitRule > span {
+  color: #c7d6e5;
+  font-size: 13px;
+  line-height: 1.8;
+  padding-left: 20px;
+  border-left: 1px solid var(--line);
+}
+.taskSummary {
+  font-size: 13px;
+}
+.registration,
+.saveRow,
+.manualAuth {
+  justify-content: space-between;
+}
+.portal {
+  gap: 20px;
+}
+.portal p,
+#range p {
+  margin-top: 6px;
+}
+.notice {
+  padding-top: 19px;
+  border-top: 1px solid var(--line);
+  gap: 12px;
+}
+.notice strong {
+  font-size: 16px;
+  color: var(--fg);
+  font-weight: 600;
+}
+.notice textarea {
+  resize: vertical;
+  min-height: 78px;
+  line-height: 1.6;
+}
+#config :is(textarea, input):focus-visible {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--tint);
+}
+.portal .icon,
+#range .icon {
+  color: var(--accent);
+}
+.switch {
+  cursor: pointer;
+  white-space: nowrap;
+}
+.switch:has(:checked) {
+  color: var(--accent);
+}
+.switch input[type="checkbox"] {
+  appearance: none;
+  width: 42px;
+  height: 24px;
+  border: none;
+  border-radius: 20px;
+  background: #4a5566;
+  padding: 3px;
+  transition: background 0.18s;
+}
+.switch input:before {
+  content: "";
+  display: block;
+  border-radius: 50%;
+  height: 18px;
+  width: 18px;
+  background: #fff;
+  transition: transform 0.18s;
+}
+.switch input:checked {
+  background: var(--accent);
+}
+.switch input:checked:before {
+  transform: translateX(18px);
+  background: #101924;
+}
+.saveRow {
+  position: sticky;
+  bottom: 8px;
+  z-index: 1;
+  background: #101720f7;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 20px #060b1033;
+}
+.saveRow:has([data-act="resetConfig"]:enabled) {
+  border-color: var(--edge);
+}
+#configState:before {
+  content: "";
+  background: var(--accent);
+  width: 6px;
+  height: 6px;
+  display: inline-block;
+  margin: 0 10px 2px 2px;
+  border-radius: 100%;
+}
+.saveRow:has([data-act="resetConfig"]:enabled) #configState:before {
+  background: #ffd186;
+}
+.connection {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 14px;
+}
+.connection .relief {
+  opacity: 0.34;
+  height: 155px;
+}
+.connection .actions {
+  grid-column: 2;
+  grid-row: 1/3;
+  margin: 0;
+}
+.connection .roleTitle {
+  grid-row: 1;
+}
+.connection:not(:has(p)) .roleTitle {
+  grid-row: 1/3;
+}
+.connection .roleTitle .row {
+  margin: 2px 0;
+}
+.connection h2 {
+  overflow-wrap: anywhere;
+}
+.connection p {
+  max-width: none;
+  margin: 0 0 0 66px;
+}
+.roleMeta {
+  color: #b4c7cd;
+  font-size: 12px;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.roleMeta span:not(:last-child) {
+  border-right: 1px solid #355055;
+  padding-right: 12px;
+}
+.plan {
+  display: grid;
+  padding: 13px 16px;
+  gap: 5px;
+}
+.plan small {
+  color: #b6c4d4;
+}
+.plan strong {
+  font-size: 19px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.task dl,
+.gameDetails dl {
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+#range {
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+#range h2 span {
+  color: var(--accent);
+  background: var(--tint);
+  font-size: 12px;
+  font-weight: 550;
+  border-radius: 6px;
+  padding: 3px 8px;
+}
+#range .error {
+  grid-column: 1/-1;
+}
+.rangeFields input,
+.rangeFields button {
+  height: 42px;
+}
+.gameDetails .card {
+  border: 0;
+  background: none;
+  padding: 0;
+}
+.gameDetails .card dl {
+  grid-template-columns: auto 1fr auto 1fr;
+}
+.gameDetails .card dd:nth-child(4n + 2) {
+  margin-right: 25px;
+}
+.detailBar {
+  border-bottom: 1px solid var(--line);
+  gap: 24px;
+}
+.workspace .detailBar button {
+  padding: 0 0 14px;
+  background: none;
+  border: none;
+  color: var(--muted);
+  border-radius: 0;
+  font-weight: 600;
+  font-size: 14px;
+}
+.workspace .detailBar button[aria-pressed="true"],
+.workspace .detailBar button:hover {
+  color: var(--accent);
+  box-shadow: inset 0 -2px;
+}
+.gameLog > div {
+  display: grid;
+  grid-template-columns: 155px 90px 62px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  font-size: 13px;
+  color: #c2cfdd;
+  padding: 10px 0;
+}
+.gameLog time {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.gameLog > div:first-child {
+  padding-top: 0;
+}
+.gameLog > div + div {
+  border-top: 1px solid var(--line);
+}
+.gameLog span {
+  overflow-wrap: anywhere;
+}
+.manualAuth button {
+  flex-shrink: 0;
+}
+[data-act="sync"] {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  white-space: nowrap;
+  transition:
+    background 0.2s,
+    color 0.2s;
+}
+[data-act="sync"][data-phase="loading"] {
+  opacity: 1;
+}
+[data-act="sync"][data-phase="loading"]::after {
+  content: "";
+  inset: 0;
+  position: absolute;
+  background: linear-gradient(
+    110deg,
+    transparent 10%,
+    #ffffff4a 50%,
+    transparent 90%
+  );
+  animation: scanSync 1.2s infinite linear;
+}
+[data-act="sync"][data-phase="done"] .icon {
+  animation: syncDone 0.35s ease-out;
+}
+[data-act="sync"][data-phase="failed"] {
+  color: #ffc1bd;
+  background: #49282c;
+  border-color: #804747;
+}
+@keyframes scanSync {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes syncDone {
+  from {
+    transform: scale(0.4);
+    opacity: 0.3;
+  }
+  70% {
+    transform: scale(1.2);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  button[data-act="sync"] .icon,
+  button[data-act="sync"]::after {
+    animation: none !important;
+  }
+}
+@media (max-width: 1160px) {
+  .taskPair {
+    gap: 12px;
+  }
+  .workspace .picks button {
+    padding-inline: 7px;
+  }
+  .connection {
+    grid-template-columns: 1fr;
+  }
+  .connection .actions {
+    grid-column: auto;
+    grid-row: auto;
+    margin-top: 6px;
+  }
+  .rangeFields {
+    flex-wrap: wrap;
+  }
+  .taskFields {
+    flex-wrap: wrap;
+  }
+  .taskFields label {
+    min-width: 105px;
+  }
+  .visitRule {
+    padding-inline: 16px;
+    gap: 14px;
+  }
+}
+@media (max-width: 980px) {
+  .gameDetails .card dl {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .gameDetails .card dd:nth-child(4n + 2) {
+    margin-right: 0;
+  }
+}
+@media (max-width: 760px) {
+  .taskPair,
+  .authFacts,
+  #range {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .gameLog > div {
+    grid-template-columns: 1fr auto auto;
+    font-size: 12px;
+  }
+  .gameLog > div > span:last-child {
+    grid-column: 1/-1;
+  }
+  .connection p {
+    margin-left: 0;
+  }
+  .connection .actions {
+    gap: 6px;
+  }
+  .connection .actions button {
+    padding: 9px 10px;
+    font-size: 12px;
+  }
+  .connection .roleTitle {
+    gap: 10px;
+  }
+  .rangeFields label {
+    flex: 1;
+    min-width: 200px;
+  }
+  .manualAuth,
+  .saveRow {
+    flex-wrap: wrap;
+  }
+  .saveRow {
+    gap: 9px;
+    position: static;
+  }
+  .saveRow .actions {
+    margin-left: auto;
+  }
+  .task .spread {
+    min-height: 28px;
+  }
+  .plan strong {
+    font-size: 17px;
+  }
+  .detailBar {
+    gap: 16px;
+  }
+  .workspace .detailBar button {
+    font-size: 13px;
+  }
+  .gameDetails .card dt {
+    max-width: 92px;
+  }
+}
+@media (max-width: 480px) {
+  .registration {
+    align-items: flex-start;
+  }
+  #config .saveRow:has([data-act="resetConfig"]:enabled) {
+    position: sticky;
+  }
+  #config :is(textarea, input) {
+    scroll-margin-bottom: 120px;
+  }
+  .registration p {
+    font-size: 12px;
+  }
+  .switch {
+    gap: 5px;
+    font-size: 12px;
+  }
+  .roleMeta span:not(:last-child) {
+    padding-right: 8px;
+  }
+  .roleMeta {
+    gap: 3px 8px;
+  }
+  .gameIcon {
+    align-self: flex-start;
+  }
+  .connection .actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .connection .actions button:only-child,
+  .connection .actions .ghost:nth-child(3) {
+    grid-column: 1/-1;
+  }
+  .rangeFields {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .rangeFields label {
+    min-width: 0;
+  }
+  .rangeFields input {
+    max-width: 100%;
+  }
+  .rangeFields button {
+    width: 100%;
+  }
+  .visitRule > span {
+    padding-left: 10px;
+  }
+  .visitRule strong {
+    font-size: 32px;
+  }
+  .picks {
+    flex: auto;
+  }
+  .picks button {
+    flex: 1;
+  }
+  .taskFields label {
+    min-width: 110px;
+  }
+  .saveRow .actions {
+    width: 100%;
+    justify-content: space-between;
+  }
+  .saveRow .actions .primary {
+    flex: 1;
+  }
+}

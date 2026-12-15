@@ -1,0 +1,22 @@
+[Unit]
+Description=HAFU Beta 2.1
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=hafu
+Group=hafu
+StateDirectory=hafu
+StateDirectoryMode=0700
+Environment=HAFU_DIR=/var/lib/hafu
+Environment=HAFU_PORT=3210
+Environment=HAFU_HTTPS=1
+ExecStart=/opt/hafu/hafu-beta
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+[Install]
+WantedBy=multi-user.target

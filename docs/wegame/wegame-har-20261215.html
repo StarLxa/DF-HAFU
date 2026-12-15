@@ -1,0 +1,24 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'none'"><title>HAFU · WeGame 会话与战绩核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#091218;color:#e4eff3;font:15px/1.65 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{max-width:980px;margin:auto;padding:36px 4% 60px}header,article{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px}header{color:#62dec5;letter-spacing:2px}h1{font-size:clamp(23px,4vw,34px);line-height:1.35}h2{font-size:19px}small,p,th{color:#abc0ca}section{margin:18px 0;padding:22px;border:1px solid #2a424b;border-radius:14px;background:#101f28}b,code,.up{color:#70efd1}.dn{color:#ff9ca1}i{font-style:normal;color:#ffdb8a}.rail{position:relative;height:103px;margin:23px 8px 5px;background:linear-gradient(#36515c,#36515c) no-repeat center/100% 3px}.rail span{position:absolute;left:var(--x);transform:translate(-50%);font-size:13px;white-space:nowrap;top:15px}.rail span:after{content:"";position:absolute;top:31px;left:calc(50% - 5px);height:10px;width:10px;border-radius:50%;background:currentColor}.rail span:nth-child(even){top:67px}.rail span:nth-child(even):after{top:-21px}.rail span:first-child{transform:none}.rail span:first-child:after{left:0}.rail span:last-child{transform:translate(-100%)}.rail span:last-child:after{left:100%}button{border:1px solid #3e5c69;border-radius:6px;background:#142833;color:#dceaf2;padding:8px 12px;cursor:pointer}button[aria-pressed=true]{background:#6ae3cb;color:#092328;border-color:transparent}table{border-collapse:collapse;width:100%;white-space:nowrap;font-size:14px;text-align:left}td,th{padding:9px 5px;border-bottom:1px solid #28414b}th{font-weight:400}.scroll{overflow:auto}#kpis{font-size:18px;padding:15px 0}footer{font-size:13px;color:#93aab4}summary{cursor:pointer}code{overflow-wrap:anywhere} @media(max-width:600px){section{padding:14px}.rail span{font-size:11px}.rail span:nth-child(3){top:0}.rail span:nth-child(3):after{top:46px}#kpis{font-size:15px}td,th{font-size:12px}}
+</style><main><header><strong>HAFU　/　会话核对</strong><small>2026.12.15　北京时间</small></header>
+<h1>网页登录后，还有一次业务状态检查</h1>
+<section><article><b>01　两次状态检查结果一致</b><small>原始 HAR #168　·　HAR 1 #415</small></article>
+<h2>50 分钟与 120 分钟是返回参数，调用时机需单独观察</h2>
+<p>21:09:57 和 21:12:59，官网首页都调用了 checklogin。第二次请求在登录请求发出 373 毫秒后开始。两次都返回 result = 1，两次的业务初始化时间都等于各自请求所在秒。</p>
+<div class="rail"><span style="--x:0%">登录</span><span style="--x:25%">WT 30 分</span><span style="--x:41.667%"><b>业务 50 分</b></span><span style="--x:50%"><i>账本 60 分</i></span><span style="--x:100%">业务 120 分</span></div>
+<small>横轴为相对时间，用于比较不同来源的参数。图中标记不代表抓包记录了实际续期动作。</small>
+<div class="scroll"><table><thead><tr><th>返回位置</th><th>字段</th><th>原值</th><th>按秒换算</th></tr></thead><tbody>
+<tr><td>login_by_qq</td><td>refresh_wt_span</td><td>1,800</td><td>30 分钟</td></tr>
+<tr><td>checklogin</td><td>biz_refresh_time</td><td>3,000</td><td>50 分钟</td></tr>
+<tr><td>checklogin</td><td>biz_valid_time</td><td>7,200</td><td>2 小时</td></tr>
+<tr><td>login_by_qq</td><td>refresh_ct_span</td><td>21,600</td><td>6 小时</td></tr>
+<tr><td>login_by_qq</td><td>expires</td><td>604,800</td><td>7 天</td></tr></tbody></table></div>
+<p><b>后续实测</b>　用户在首页连续停留 80 分钟，未观察到新增请求。HAR 3、4 中，登录后和手动刷新首页时均有 checklogin。第 4 份的业务初始化时间比请求时间早约 7 秒。</p>
+<p><i>证据边界</i>　HAR 未保留 Cookie 和 Set-Cookie，无法断定业务票由哪个响应签发，也无法确定 checklogin 会延长有效期。业务参数与登录接口的参数需分别验证。</p>
+<p>在一次观察中，换票失败后原授权仍可查询战绩。仅凭换票失败无法判断原授权已经过期。</p></section>
+<section><article><b>02　实际战绩页</b><small>HAR 2　·　90 请求　·　约 1.24 秒</small></article>
+<p>21:14:11.656　GetRoleInfo 成功。356 毫秒后，GetBattleList 使用同一角色标识获取烽火地带战绩。两个调用的业务码均为 0。该片段未记录 checklogin。用户在后续战绩页访问中也观察到了 checklogin，触发条件和请求顺序尚未确定。</p>
+<p>接口请求 size=5。本次响应包含 8 局。页面脚本每页取 7 局，按返回长度判断是否还有下一页，翻页游标取最后一条已展示战绩的 dtEventTime。</p></section>
+<footer>根据脱敏记录和现场观察整理。已移除个人对局明细、标识、票据与原始报文。</footer></main>
+</html>

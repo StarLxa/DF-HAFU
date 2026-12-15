@@ -1,0 +1,404 @@
+const { chromium } = require("playwright-core"),
+  assert = require("node:assert/strict");
+const fs = require("node:fs"),
+  os = require("node:os"),
+  path = require("node:path"),
+  { spawn } = require("node:child_process");
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hafu-ui-"));
+const port = String(35000 + Math.floor(Math.random() * 20000)),
+  base = "http://127.0.0.1:" + port;
+const server = spawn("./target/debug/hafu-beta", [], {
+  env: { ...process.env, HAFU_PORT: port, HAFU_DIR: dir, HAFU_OFFLINE: "1" },
+});
+process.on("exit", () => server.kill());
+(async () => {
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.once("exit", () => reject(Error("test server stopped")));
+    server.stdout.once("data", resolve);
+  });
+  const browser = await chromium.launch({
+    executablePath:
+      process.env.CHROME ||
+      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+    headless: true,
+  });
+  const p = await browser.newPage({ viewport: { width: 1360, height: 860 } });
+  const debug = async () => {
+    console.log(p.url(), (await p.locator("body").innerText()).slice(-350));
+  };
+  try {
+    const errors = [];
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.setDefaultTimeout(5500);
+    const shot = async (n) =>
+      p.screenshot({ path: "/tmp/hafu-b2-" + n + ".png" });
+    async function go(path, s) {
+      await p.goto(base + path);
+      await p.waitForSelector(s);
+    }
+    const fill = async (k, v) => p.fill('input[name="' + k + '"]', v);
+    const submit = async (id) => p.click("#" + id + " button.primary");
+    for (const [w, h] of [
+      [1360, 860],
+      [390, 844],
+      [320, 568],
+      [820, 760],
+      [844, 390],
+    ]) {
+      await p.setViewportSize({ width: w, height: h });
+      await go("/", "main");
+      await p.waitForTimeout(1250);
+      if ([1360, 390].includes(w)) await shot("home" + w);
+      await go("/u/demo", ".bodyrows tbody tr");
+      await p.waitForTimeout(300);
+      const check = await p.evaluate(() => {
+        let r = document.querySelector(".bodyrows");
+        return [
+          document.body.scrollWidth - innerWidth,
+          document.body.scrollHeight - innerHeight,
+          r.scrollHeight - r.clientHeight,
+          document.querySelectorAll("tbody tr").length,
+        ];
+      });
+      console.log(w, h, check);
+      await shot("demo" + w);
+      assert(check.slice(0, 3).every((i) => i < 3));
+      await p.click("[data-act=next]");
+      await p.waitForFunction(() =>
+        document.querySelector(".pager").innerText.includes("第 2"),
+      );
+    }
+    // A stale preference from an older build must not affect a new page.
+    await p.evaluate(() => localStorage.setItem("hafu.flip", "1"));
+    let incomeDay = "yesterday";
+    await p.route("**/api/view", async (route) => {
+      const response = await route.fetch();
+      const v = await response.json();
+      v.today = v.yesterday = 0;
+      v.defaultIncomeDay = incomeDay;
+      await route.fulfill({ response, json: v });
+    });
+    const income = p.locator("[data-act=flip]");
+    await go("/u/demo", "[data-act=flip]");
+    await p.waitForTimeout(250);
+    assert.match(await income.innerText(), /昨日净收益/);
+    await income.click();
+    assert.match(await income.innerText(), /今日净收益/);
+    await p.click("[data-act=next]");
+    await p.waitForSelector('.pager:has-text("第 2")');
+    assert.match(await income.innerText(), /今日净收益/);
+    await p.reload();
+    assert.match(await income.innerText(), /昨日净收益/);
+    incomeDay = "today";
+    await p.evaluate(() => localStorage.setItem("hafu.flip", "0"));
+    await p.reload();
+    assert.match(await income.innerText(), /今日净收益/);
+    await income.click();
+    assert.match(await income.innerText(), /昨日净收益/);
+    await p.reload();
+    assert.match(await income.innerText(), /今日净收益/);
+    await p.unroute("**/api/view");
+    let requests = [];
+    let stale = true,
+      needsProof = false;
+    await p.route("**/api/view", async (route) => {
+      const response = await route.fetch(),
+        v = await response.json();
+      await route.fulfill({
+        response,
+        json: { ...v, sync: true, autoSync: stale, required: needsProof },
+      });
+    });
+    await p.route("**/api/sync", async (route) => {
+      requests.push(route.request().postDataJSON().visit);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await route.fulfill({ json: { ok: true, added: 2 } });
+    });
+    await go("/u/demo", '[data-phase="loading"]');
+    await p.waitForSelector('[data-phase="done"]');
+    await p.click("[data-act=next]");
+    await p.waitForTimeout(400);
+    assert.deepEqual(requests, [true]);
+    stale = false;
+    await go("/u/demo", '[data-act="sync"]');
+    await p.click('[data-act="sync"]');
+    await p.waitForSelector('[data-phase="done"]');
+    assert.deepEqual(requests, [true, false]);
+    assert.equal(await p.innerText("#toast"), "");
+    await p.unroute("**/api/sync");
+    await p.evaluate(() => {
+      window.shownCount = 0;
+      window.TencentCaptcha = class {
+        constructor(id, callback) {
+          this.callback = callback;
+        }
+        show() {
+          window.shownCount++;
+          this.callback({ ret: 0, ticket: "demo", randstr: "test" });
+        }
+      };
+    });
+    await p.route("**/api/sync", async (route) => {
+      needsProof = true;
+      await route.fulfill({ json: { ok: false, required: true } });
+    });
+    await p.route("**/api/verify", async (route) => {
+      needsProof = false;
+      await route.fulfill({ json: { ok: true, added: 0 } });
+    });
+    await p.click('[data-act="sync"]');
+    await p.waitForSelector('button[data-phase="done"]:has-text("已同步")');
+    assert.equal(await p.evaluate(() => window.shownCount), 1);
+    assert.equal(await p.innerText("#toast"), "");
+    await p.unroute("**/api/verify");
+    await p.unroute("**/api/view");
+    await p.unroute("**/api/sync");
+    await p.setViewportSize({ width: 1260, height: 860 });
+    const n = "tide",
+      pw = "test-user-" + Date.now();
+    await go("/register", "#register");
+    await fill("name", n);
+    await fill("password", pw);
+    await fill("repeat", pw);
+    await submit("register");
+    for (const key of ["q1", "q2", "a1", "a2"]) await fill(key, "测试" + key);
+    await submit("complete");
+    await p.waitForSelector("#range");
+    await p.waitForSelector("[data-act=qr]");
+    await shot("unbound");
+    let expired = false;
+    await p.route("**/api/me", async (route) => {
+      const response = await route.fetch();
+      const me = await response.json();
+      me.online = true;
+      const at = Math.floor(Date.now() / 1000);
+      me.names = ["tide"];
+      me.first = at - 86400 * 15;
+      me.identity = { name: "潮汐", masked: "••••258", at: at - 8000 };
+      me.asset = { level: 60, at: at - 190 };
+      me.lastSuccess = at - 540;
+      me.renewal.logs = [
+        [
+          at - 190,
+          me.uid,
+          "自动维护",
+          true,
+          "已复用原授权，角色和战绩已核对 · 业务票已更新",
+        ],
+        [at - 3700, me.uid, "授权检查", true, "网页检查通过，授权有效"],
+      ];
+      me.stats = {
+        battle: at - 540,
+        reason: expired ? "游戏授权过期" : "更新完成",
+        check: expired ? "请重新扫码" : "已复用原授权，角色和战绩已核对",
+        expired: expired ? at : null,
+        login: at - 8000,
+        assetStatus: "已更新",
+        checked: at - 190,
+      };
+      me.renewal.queue = [{ due: at + 3410, failures: 0 }];
+      me.renewal.counts = [12, 12];
+      me.stats.web = {
+        check: {
+          at: 1797341865,
+          result: "通过",
+          change: "已签发",
+          sent: true,
+          init: 1797341865,
+          refresh: 3000,
+          valid: 7200,
+        },
+      };
+      await route.fulfill({ response, json: me });
+    });
+    await p.route("**/api/view", async (route) => {
+      const response = await route.fetch({
+        postData: JSON.stringify({ name: "demo", size: 7 }),
+      });
+      const v = await response.json(),
+        now = Math.floor(Date.now() / 1000);
+      v.trend = [-145, 580, 360, 840, -270, 721, 490].map((x, i) => [
+        new Date((now + 28800 - (6 - i) * 86400) * 1000)
+          .toISOString()
+          .slice(0, 10),
+        x * 10000,
+        10,
+        6,
+      ]);
+      await route.fulfill({ response, json: v });
+    });
+    for (const width of [1360, 1024, 390, 320]) {
+      await p.setViewportSize({ width, height: 860 });
+      await go("/dashboard/game", "#range");
+      assert(
+        await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+      );
+      await shot("web" + width);
+      assert(await p.isDisabled("#range button"));
+      await fill("first", "2099-01-01T00:00");
+      assert(await p.isDisabled("#range button"));
+      await fill("first", "2022-06-01T00:00");
+      assert(await p.isEnabled("#range button"));
+      await p.click('[data-act="gameTab:auth"]');
+      assert(await p.isVisible('[data-act="auth-refresh"]'));
+      await p.click('[data-act="gameTab:web"]');
+      const text = await p.locator("main").innerText();
+      for (const label of ["已签发", "50 分钟", "120 分钟"])
+        assert(text.includes(label), label);
+      assert(
+        await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+      );
+      await p.click('[data-act="gameTab:log"]');
+      await go("/dashboard", ".trend .column");
+      assert.equal(await p.locator(".column").count(), 7);
+      await shot("overview" + width);
+      await p.click('[data-act="period:30"]');
+      assert.equal(await p.locator(".column").count(), 30);
+      assert(
+        await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+      );
+      expired = true;
+      await go("/dashboard/game", ".connection .bad");
+      assert(await p.isVisible(".connection [data-act=qr]"));
+      await shot("expired" + width);
+      expired = false;
+    }
+    await p.unroute("**/api/view");
+    await p.unroute("**/api/me");
+    await p.setViewportSize({ width: 1260, height: 860 });
+    await go("/dashboard/goals", "[data-act=new]");
+    await p.click("[data-act=new]");
+    await fill("title", "冲刺 100M");
+    await fill("amount", "100000000");
+    await submit("goalForm");
+    await p.waitForSelector("[data-act=increase]");
+    await shot("goal");
+    await p.click("[data-act=increase]");
+    await fill("amount", "50000000");
+    await submit("goalForm");
+    await p.waitForSelector("text=150.00M");
+    await p.click("[data-act=edit]");
+    await fill("title", "新标题");
+    await submit("edit");
+    await p.waitForSelector("text=新标题");
+    await go("/admin", ".platform .stat");
+    assert.equal(await p.locator('.sidebar a[href^="/dashboard"]').count(), 0);
+    await shot("platform");
+    await go("/admin/users", "#search");
+    await shot("members");
+    await p.click('[data-act="filterGroup:issue"]');
+    await p.waitForSelector("text=没有符合条件的用户");
+    assert.equal(await p.inputValue("#memberFilter"), "issue");
+    await p.selectOption("#memberFilter", "disabled");
+    await p.waitForSelector("text=没有符合条件的用户");
+    await p.selectOption("#memberFilter", "all");
+    await p.fill("#search", "nomatch999999");
+    await p.waitForSelector("text=没有符合条件的用户");
+    await p.fill("#search", "10001");
+    await p.click('[data-act="member:10001"]');
+    await p.waitForSelector("text=有效登录会话");
+    await p.keyboard.press("Escape");
+    await p.setViewportSize({ width: 390, height: 844 });
+    assert(
+      await p.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
+    await p.setViewportSize({ width: 1360, height: 860 });
+    for (const k of ["sync", "names", "maps", "audit", "renewal"])
+      await go("/admin/" + k, ".platform main");
+    await go("/admin/maps", "#mapTiles");
+    await p.fill('[data-search="mapTiles"]', "3931");
+    assert.equal(await p.locator(".mapTile:visible").count(), 1);
+    await p.fill('[data-search="mapTiles"]', "不存在的名称");
+    await p.waitForSelector("#mapTilesEmpty");
+    await go("/admin/settings", "#config");
+    assert.equal(await p.inputValue("[name=interval]"), "60");
+    await shot("admin");
+    for (const width of [1024, 820, 390, 320]) {
+      await p.setViewportSize({ width, height: 844 });
+      assert(
+        await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+        "settings " + width,
+      );
+      await shot("admin" + width);
+    }
+    await p.setViewportSize({ width: 1360, height: 860 });
+    assert(await p.isDisabled("#config button.primary"));
+    await fill("interval", "9");
+    assert(await p.isDisabled("#config button.primary"));
+    await p.click('[data-act="cadence:120"]');
+    assert.match(await p.innerText("#authSummary"), /2 小时/);
+    await p.click("[data-act=resetConfig]");
+    assert(await p.isDisabled("#config button.primary"));
+    assert(await p.isDisabled("[data-act=resetConfig]"));
+    await p.click("[name=signup]");
+    await p.fill("[name=notice]", "维护公告");
+    await p.click('[data-act="cadence:30"]');
+    await submit("config");
+    await p.waitForSelector("text=当前配置已生效");
+    await go("/admin/settings", "#config");
+    assert.equal(await p.inputValue("[name=interval]"), "30");
+    assert.equal(await p.inputValue("[name=notice]"), "维护公告");
+    assert(!(await p.isChecked("[name=signup]")));
+    await go("/dashboard/homepage", "#settings");
+    await p.selectOption("[name=visibility]", "public");
+    await fill("alias1", "b" + n);
+    await submit("settings");
+    await p.waitForSelector('[data-act="copy:b' + n + '"]');
+    await go("/u/b" + n, ".metrics");
+    assert((await p.textContent("body")).includes("150.00M"));
+    for (const w of [1280, 390]) {
+      await p.setViewportSize({ width: w, height: w > 500 ? 860 : 844 });
+      for (const [page, selector] of [
+        ["", ".metrics"],
+        ["/matches", "#rules"],
+        ["/security", "[data-act=password]"],
+        ["/homepage", "#settings"],
+        ["/game", "#range"],
+        ["/goals", "[data-act=increase]"],
+      ]) {
+        await go("/dashboard" + page, selector);
+        assert(
+          await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+          page,
+        );
+      }
+    }
+    for (const section of [
+      "",
+      "users",
+      "sync",
+      "renewal",
+      "names",
+      "maps",
+      "audit",
+      "settings",
+    ]) {
+      await go("/admin/" + section, ".platform main");
+      assert(
+        await p.evaluate(() => document.body.scrollWidth <= innerWidth + 1),
+        section,
+      );
+    }
+    await p.click("[data-act=logout]");
+    await p.waitForSelector("#login");
+    await fill("name", n);
+    await fill("password", pw);
+    await submit("login");
+    await p.waitForSelector(".sidebar");
+    assert.deepEqual(errors, []);
+    console.log("Browser tests passed");
+  } catch (e) {
+    await debug();
+    throw e;
+  } finally {
+    await browser.close();
+    server.kill();
+    fs.rmSync(dir, { recursive: true });
+  }
+})().catch((e) => {
+  console.error(e.message);
+  process.exitCode = 1;
+});

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
+<title>HAFU · WeGame 网页调用路径核对</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0a1219;color:#e3eef5;font:15px/1.7 system-ui,sans-serif;font-variant-numeric:tabular-nums}main{margin:auto;max-width:1030px;padding:34px 5% 54px}header,nav,.split{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}header{color:#6ce7c6;font-size:13px;letter-spacing:1px}h1,h2,h3{line-height:1.32}h1{font-size:clamp(22px,4.5vw,34px);margin:25px 0 10px}h2{margin:34px 0 12px;font-size:21px}h3{font-size:16px;margin:0 0 5px}p{margin:7px 0 13px}small,footer,summary,p{color:#abc1ce}a,b,strong{color:#74e6c6}i{color:#ffd087;font-style:normal}nav{justify-content:flex-start;margin:18px 0}nav a,summary{cursor:pointer;border-radius:6px;font-size:14px}nav a{padding:5px 12px;background:#1b3439;text-decoration:none}summary:hover{color:white}article{background:#10202c;border:1px solid #263e4c;padding:18px;border-radius:12px;margin:10px 0;min-width:0}article p:last-child{margin-bottom:0}code{font:13px/1.6 ui-monospace,monospace;color:#9ed4ff;overflow-wrap:anywhere}section{scroll-margin-top:16px}.split{align-items:stretch;display:grid;grid-template-columns:1fr 1fr}.split article{margin:0}details{margin-top:9px}details p{padding-left:12px;border-left:2px solid #456477;font-size:14px}table{width:100%;border-collapse:collapse;text-align:left;font-size:14px}th,td{padding:12px 8px;vertical-align:top;border-bottom:1px solid #28404f;overflow-wrap:anywhere}th{color:#91a9bc}th:first-child{width:19%}th:nth-child(2){width:40%}footer{font-size:13px;margin-top:24px}ol{padding-left:19px}li{margin:8px 0}em{font-style:normal;color:#90a9bc;font-size:13px}.step{display:grid;grid-template-columns:120px auto;gap:14px;margin-top:12px}time{color:#91ccff;font-size:14px}.step>div{border-left:2px solid #375968;padding-left:16px}#limits{border-left:3px solid #eeb960} @media(max-width:650px){.split,.step{grid-template-columns:1fr}.step{gap:4px}article{padding:14px}table,code{font-size:12px}td,th{padding:8px 3px}} @media print{body,article{background:white;color:black}a,b,p,code,small,em,footer,summary,i,time,th{color:#163646}article{break-inside:avoid}nav{display:none}details>p{display:block}}
+</style>
+<main>
+<header><strong>HAFU　/　技术核对</strong><span>2026.12.15　北京时间</span></header>
+<h1>官网在什么时候检查登录？</h1>
+<p>首页和战绩页都观察到过 checklogin。首页调用栈可定位到导航挂载；战绩页的具体触发条件尚未定位。首页连续停留 80 分钟的观察中没有新增请求。</p>
+<nav><a href="#login">登录与首页</a><a href="#scores">战绩加载</a><a href="#diff">账本差异</a><a href="#proof">证据范围</a></nav>
+<div class="split"><article><h3><b>抓包与实测</b>　两个页面都出现过检查</h3><p>登录请求与首页检查的起点相隔 373 毫秒。调用栈指向导航组件挂载。首页没有读取检查结果里的时间参数。</p></article>
+<article id="limits"><h3><i>未证实</i>　定时续期</h3><p>业务检查返回 3,000 和 7,200。按秒换算分别是 50 和 120 分钟。首页停留观察跨过了 50 和 60 分钟，未见定时请求。不能由这两个参数推导固定轮询策略，或由检查成功推断续期成功。</p></article></div>
+<section id="login"><h2>01　登录回调与首页导航</h2>
+<article>
+<div class="step"><time>21:12:59.405</time><div><h3>登录回调提交账号信息</h3>QQ 回调对账号标识做规范化处理，去掉前缀和前导零。实际请求中的账号字段是无前导零的数字字符串。回调分别检查外层和内层结果，成功后更新环境、用户类型、第三方身份和个人资料缓存，通知上级窗口。<details><summary>查看静态代码与请求对应关系</summary><p>HAR 1 #247 的 <code>callback-DSjzSfmJ.js</code>，原始 1 行约 10469 列，回调函数 le 调用 Be。HAR 1 #249 的请求调用栈包含 le、Be、Y。仅比较格式与账号一致性，未保存账号或凭据。</p></details></div></div>
+<div class="step"><time>21:12:59.557</time><div><h3>登录成功，首页重新加载</h3>导航组件收到成功事件后刷新页面。重新挂载时加载桌面网页登录 SDK，先做本地登录标记检查。<details><summary>组件入口</summary><p>HAR 1 #250 为新首页文档。#257 的 <code>app-BK9LDKIs.js</code> 第 43 行，约第 23186 列是刷新回调，23736 列是登录标记判断。</p></details></div></div>
+<div class="step"><time>21:12:59.778</time><div><h3>首页调用 checkLogin</h3>导航组件等待检查结束，随后读取用户资料。SDK 检查返回状态和数据是否存在；调用方没有接收返回的时间字段。此分支捕获异常后调用网页退出逻辑，正常返回空资料时只跳过展示。<details><summary>检查与用户资料是两步</summary><p>HAR 1 #415 的发起栈指向导航第 43 行约 23755 列和 #406 的 <code>wegame-login.desktop.js</code>。SDK 获取资料时优先读取账号匹配的本地缓存，缺失时才会请求资料。退出清理列表包含业务票名，这只能证明它会被清理。</p></details></div></div>
+</article>
+<p>首页异常分支可能影响同一浏览器的登录状态。没有证据表明它导致了另一台服务器上账本的换票失败。也不能把一次网络异常直接判为账号过期。</p></section>
+<section id="scores"><h2>02　战绩页的状态检查与数据加载</h2>
+<article><h3>后续实测补充</h3><p>用户在战绩页面也观察到 <code>checklogin</code>。HAR 2 仅覆盖约 1.24 秒，90 条请求中没有这项调用。该页面加载的 Web SDK 提供登录检查能力，但这份样本不能确定调用条件、频率及它跟角色查询的先后顺序。</p><p>下方时间线只展示 HAR 2 中实际记录到的两项数据请求，不能视为战绩页所有访问路径的完整时序。</p></article>
+<article><div class="step"><time>21:14:11.656</time><div><h3>GetRoleInfo · 角色和资产</h3>普通浏览器先根据本地登录标记判断访客状态。导航和明细组件都需要角色资料，SDK 按账号类型复用内存中的请求。这段抓包只出现一次角色查询。<details><summary>定位代码</summary><p>HAR 2 #44 请求对应 #11 导航组件、#18 角色模块的 me 和 #9 Web SDK 的 Se。SDK 的 cache refresh 分支用于请求缓存，与登录续期不能混为一谈。</p></details></div></div>
+<div class="step"><time>21:14:12.012</time><div><h3>GetBattleList · 逐局列表</h3>拿到角色资料后，明细组件用角色标识加载战绩。烽火地带列表先过滤数字地图编号 80。此样本请求大小为 5，返回 8 局，页面取前 7 局，并保留还有下一页的判断。<details><summary>定位代码</summary><p>HAR 2 #52 的调用栈从 #13 的 S、Q、g 进入 #18 的 Ae、oe，再调用 #9 的请求函数。#13 中取页长度为 7，#18 第 1 行约 3360 列处理地图过滤。本次响应没有编号 80。</p></details></div></div>
+</article>
+<div class="split"><article><h3>定时器实际做什么</h3><p>首页 5 秒计时器轮播功能展示。角色模块的 1 秒计时器用于客户端环境下短暂等候账号类型。桌面登录 SDK 的延时用于请求超时和界面事件。</p></article><article><h3>错误码的边界</h3><p>战绩列表对 8000022 走用户验证流程，角色接口对 8000102 走查询失败分支。已检查脚本没有提供 -90300 或 8025004 的明确错误说明。</p></article></div></section>
+<section id="diff"><h2>03　与 2026 年 12 月 15 日版 HAFU 的差异</h2>
+<table><thead><tr><th>核对项</th><th>官网实际逻辑</th><th>当前账本与影响</th></tr></thead><tbody>
+<tr><td>账号格式</td><td>提交规范化后的账号字符串，HAR 实测一致。</td><td>Rust 的 wire_uin 保留前导零，测试也断言保留。应先更正格式及测试；尚未证实与 -90300 有因果关系。</td></tr>
+<tr><td>续期</td><td>首页与战绩页均可出现检查。首页静置 80 分钟未观察到额外请求。</td><td>账本每小时尝试重新登录，这是自定策略。V1 做过首页检查，V2 已移除。</td></tr>
+<tr><td>收益</td><td>优先采用 gainedPrice，值为零或不可用时尝试 collectionPrice，净收益直接用 ProfitLoss。</td><td>仅使用 gainedPrice。本次 8 局该值都不为零，未观察到实际差额。</td></tr>
+<tr><td>百万标识</td><td>任一收益字段达到百万就展示，判断式没有额外限制撤离结果。</td><td>要求撤离成功且 gainedPrice 达标。属于展示规则差异，不能据此改计入金额。</td></tr>
+<tr><td>时间与翻页</td><td>界面时间取 startTime，翻页使用最后展示记录的 dtEventTime。</td><td>时间口径一致。账本整批导入后本地分页，无需照搬网页只展示七行的策略。</td></tr>
+<tr><td>地图 80</td><td>烽火地带列表中排除。</td><td>账本未专门过滤；未知地图默认不计入。仅凭网页过滤不能判定该地图的经济规则。</td></tr>
+</tbody></table></section>
+<section id="proof"><h2>04　证据范围与后续验证</h2>
+<article><ol><li>主要分析 www.wegame.com.cn1.har 和 www.wegame.com.cn2.har。另复核 HAR 3、4 的两个筛选样本，两者的来源页面均为 /home/。按文件内顺序从 1 编号。HAR 1 的 56 次脚本请求中 7 份有正文；HAR 2 的 33 份均有正文。</li>
+<li>另有两个导航和回调脚本命中 304 缓存。按原路径从公开 CDN 读取后校验，字节数分别为 150,965 和 12,123，两份 ETag 均与 HAR 匹配。</li>
+<li>共解析 42 份脚本的语法树，交叉核对请求发起栈、调用点与返回字段。脚本均未执行。HAR 1 中其他缺失的脚本、运行时注入逻辑、服务端行为及更长时段的行为不在结论范围内。</li>
+<li>若后续验证业务票来源，只需要按时间记录请求名、响应是否出现业务票字段、有效期是否变化、以及角色和战绩请求是否成功。不要保留或分享 Cookie 值。明确区分重新登录失败和旧票查询失败。</li></ol></article>
+</section>
+<footer>脱敏离线报告 · 无远程资源，无登录请求，无原始账号、凭据或响应正文。原始位置按 1 起算，未格式化。</footer>
+</main></html>
