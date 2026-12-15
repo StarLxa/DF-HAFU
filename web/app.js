@@ -1,3 +1,4 @@
+import { board, balances, switchChart, toggleRecords } from "./board.js";
 import {
   types,
   thirds,
@@ -18,7 +19,6 @@ import {
   path,
   esc,
   icon,
-  mark,
   brand,
   ico,
   btn,
@@ -215,7 +215,7 @@ async function publicPage() {
   const gen = ++generation;
   liveName = decodeURIComponent(path.slice(3));
   const get = () =>
-    api("view", { name: liveName, page, size, entry: sync.entry });
+    api("view", { name: liveName, page, size, trend: true, entry: sync.entry });
   try {
     const v = await get();
     if (gen !== generation) return;
@@ -223,27 +223,30 @@ async function publicPage() {
     view = v;
     page = v.page || 1;
     document.title = v.title + " · HAFU";
-    root.innerHTML = `<main class="ledger wrap"><header class="bar"><div class="row"><a class="ledgerMark" href="/" aria-label="HAFU 首页">${mark}</a><h1>${esc(v.title)}</h1>${v.demo ? '<span class="tag">示例</span>' : ""}${v.uid ? `<small class="mono">UID ${v.uid}</small>` : ""}</div><div class="actions">${v.nickname ? `<small>${esc(v.nickname)}</small>` : ""}${v.sync && !v.matches ? btn(icon("sync") + "同步", "sync", "tiny") : ""}<a class="ico btn ghost" href="/dashboard" aria-label="我的后台" title="我的后台">${icon("gear")}</a></div></header>
- ${v.required ? btn("完成 WeGame 安全验证", "verify", "tiny") : ""}
- ${metrics(v)}${v.matches ? `<section class="card matches"><div class="spread"><h2>${icon("rows")}对局明细</h2>${v.sync ? btn(icon("sync") + "同步", "sync", "tiny") : "<small>北京时间</small>"}</div><div class="bodyrows">${table(v)}</div>${pager(v, page, size)}</section>` : !metrics(v) ? blank("该主页暂未开放数据") : ""}</main>`;
+    root.innerHTML = board(v, page, size);
     const box = $(".bodyrows");
     if (box) {
       const available =
           box.clientHeight - box.querySelector("thead").offsetHeight,
         next = Math.max(
           1,
-          Math.floor(available / (innerWidth < 760 ? 82 : 62)),
+          Math.floor(available / (innerWidth < 760 ? 79 : 56)),
         );
       const actual = Math.min(60, next);
       box.style.setProperty("--rh", Math.floor(available / actual) + "px");
       if (actual !== size) {
+        // Keep the first visible match in view when the table grows or shrinks.
+        page = 1 + Math.floor(((page - 1) * size) / actual);
         size = actual;
         const data = await get();
         if (gen !== generation) return;
         view = data;
         page = data.page || 1;
-        box.innerHTML = table(data);
-        $(".pager").outerHTML = pager(data, page, size);
+        root.innerHTML = board(data, page, size);
+        $(".bodyrows")?.style.setProperty(
+          "--rh",
+          Math.floor(available / actual) + "px",
+        );
       }
     }
     sync.render(view);
@@ -1058,6 +1061,16 @@ async function action(act) {
     select.dispatchEvent(new Event("input", { bubbles: true }));
     return;
   }
+  if (a === "days" || a === "chartMode") {
+    switchChart(view, arg);
+    return;
+  }
+  if (a === "focusRecords") {
+    toggleRecords();
+    await publicPage();
+    $('[data-act="focusRecords"]')?.focus({ preventScroll: true });
+    return;
+  }
   if (a === "period") {
     period = Number(arg);
     $(".trend").outerHTML = trends();
@@ -1099,7 +1112,9 @@ async function action(act) {
   }
   if (a === "flip") {
     flipIncomeDay(view);
-    $(".metrics").outerHTML = metrics(view);
+    $(".metrics").outerHTML = path.startsWith("/u/")
+      ? balances(view)
+      : metrics(view);
     return;
   }
   if (a === "detail" || a === "history") {
@@ -1477,7 +1492,13 @@ async function main() {
       resizeTimer = setTimeout(publicPage, 200);
     });
     setInterval(() => {
-      if (!sync.busy && !document.hidden && !modal.open && !tipButton)
+      if (
+        !sync.busy &&
+        !document.hidden &&
+        !modal.open &&
+        !tipButton &&
+        !$(".sample:focus")
+      )
         publicPage();
     }, 30000);
     return publicPage();

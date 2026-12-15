@@ -238,7 +238,10 @@ pub fn view(db: &Connection, viewer: i64, v: &V, h: &HeaderMap) -> R<V> {
             o["third"] = json!([third, val]);
         }
     }
-    if own && v["trend"] == true {
+    // The public chart combines daily totals and match counts. Respect all
+    // three visibility settings, including when the owner previews the page.
+    let public_trend = v["manage"] != true && show("games") && show("today") && show("yesterday");
+    if (own || public_trend) && v["trend"] == true {
         let start = day();
         o["day"] = json!(start);
         // Keep the same settlement rules as the today/yesterday cards.
@@ -354,6 +357,16 @@ pub fn change(db: &Connection, id: i64, op: &str, v: &V) -> R<V> {
                     "起始时间不能晚于当前目标开始时间",
                 )?;
             }
+            // Only an explicit extension needs to read past the newest stored room.
+            db.execute(
+                "INSERT OR IGNORE INTO battle_backfill(uid,previous_start)
+                 SELECT uid,first_day FROM users WHERE uid=?1 AND first_day>?2",
+                params![id, first],
+            )?;
+            db.execute(
+                "DELETE FROM battle_backfill WHERE uid=?1 AND previous_start<=?2",
+                params![id, first],
+            )?;
             db.execute(
                 "UPDATE users SET first_day=?1 WHERE uid=?2",
                 params![first, id],

@@ -64,6 +64,33 @@ process.on("exit", () => server.kill());
       console.log(w, h, check);
       await shot("demo" + w);
       assert(check.slice(0, 3).every((i) => i < 3));
+      if (w === 1360 || w === 390) {
+        assert.equal(await p.locator(".sample").count(), 7);
+        await p.click('[data-act="detail"]');
+        await p.waitForSelector("#modal[open]");
+        await p.keyboard.press("Escape");
+        await p.click('[data-act="days:14"]');
+        assert.equal(await p.locator(".sample").count(), 14);
+        await p.click("[data-act=chartMode]");
+        assert.equal(await p.locator(".dayBar").count(), 14);
+        await p.click('[data-act="days:30"]');
+        assert.equal(await p.locator(".dayBar").count(), 30);
+        await p.locator(".sample").last().hover();
+        assert(await p.locator(".sample .readout").last().isVisible());
+        await p.click("[data-act=focusRecords]");
+        await p.waitForFunction(
+          (n) => document.querySelectorAll(".bodyrows tbody tr").length > n,
+          check[3],
+        );
+        assert(!(await p.isVisible(".summaryBand")));
+        await p.click("[data-act=focusRecords]");
+        await p.waitForSelector(".summaryBand:visible");
+        await p.waitForFunction(
+          (n) => document.querySelectorAll(".bodyrows tbody tr").length === n,
+          check[3],
+        );
+        assert.equal(await p.locator(".dayBar").count(), 30);
+      }
       await p.click("[data-act=next]");
       await p.waitForFunction(() =>
         document.querySelector(".pager").innerText.includes("第 2"),

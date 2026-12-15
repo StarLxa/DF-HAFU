@@ -20,6 +20,37 @@ pub(crate) fn visit_due(db: &Connection, id: i64) -> R<bool> {
     )?)
 }
 
+// Use the time index on raw games, including modes excluded from the ledger.
+fn latest_room(db: &Connection, id: i64, first: i64) -> R<Option<String>> {
+    Ok(db
+        .query_row(
+            "SELECT room FROM games WHERE uid=?1 AND at>=?2
+         AND NOT EXISTS(SELECT 1 FROM battle_backfill WHERE uid=?1)
+         ORDER BY at DESC,room LIMIT 1",
+            params![id, first],
+            |r| r.get(0),
+        )
+        .optional()?)
+}
+
+#[test]
+fn latest_room_uses_raw_games_for_one_account() {
+    let db = Connection::open_in_memory().unwrap();
+    db.execute_batch(include_str!("../schema.sql")).unwrap();
+    db.execute_batch(
+        "INSERT INTO users(uid,password,security,settings,first_day)
+         VALUES(2,'','','{}',0),(3,'','','{}',0),(4,'','','{}',0);
+         INSERT INTO games(uid,room,at,map,escaped,net,manual)
+         VALUES(2,'old',10,'2202',1,100,NULL),(2,'ranked',20,'3931',0,0,0),
+               (3,'other',30,'2202',1,100,NULL);",
+    )
+    .unwrap();
+    assert_eq!(latest_room(&db, 2, 0).unwrap().as_deref(), Some("ranked"));
+    assert_eq!(latest_room(&db, 3, 0).unwrap().as_deref(), Some("other"));
+    assert_eq!(latest_room(&db, 4, 0).unwrap(), None);
+    assert_eq!(latest_room(&db, 2, 21).unwrap(), None);
+}
+
 pub(super) fn store(db: &Connection, id: i64, rows: &[wegame::Match]) -> R<usize> {
     let mut n = 0;
     for r in rows {
@@ -66,6 +97,7 @@ pub(super) async fn sync(app: &App, id: i64, trigger: Trigger) -> R<V> {
             format!("请在 {} 秒后重试", i64::max(last + 15, ok + 60) - now()),
         ));
     }
+    let latest = latest_room(&db, id, first)?;
     let mut session = wegame::Session {
         app,
         auth: serde_json::from_str(&raw).map_err(|_| err("请重新扫码授权"))?,
@@ -83,7 +115,7 @@ pub(super) async fn sync(app: &App, id: i64, trigger: Trigger) -> R<V> {
         }
         // Reuse the role verified during QR confirmation, or retry the exact
         // interrupted list request after an interactive security check.
-        if !verified_ok || !session.resuming(first) {
+        if !verified_ok || !session.resuming(first, latest.as_deref()) {
             asset_attempt = json!(now());
             asset_status = json!("更新失败，保留缓存");
             let role = match session.take_initial_asset() {
@@ -95,7 +127,7 @@ pub(super) async fn sync(app: &App, id: i64, trigger: Trigger) -> R<V> {
                 asset_status = json!("已更新");
             }
         }
-        session.games(first).await
+        session.games(first, latest.as_deref()).await
     }
     .await;
     let challenge = result
@@ -105,6 +137,13 @@ pub(super) async fn sync(app: &App, id: i64, trigger: Trigger) -> R<V> {
     let limited = result.as_ref().is_err_and(|e| e.to_string() == "请求受限");
     let tx = db.unchecked_transaction()?;
     let added = if let Ok(rows) = &result {
+        if latest.is_none() {
+            tx.execute(
+                "DELETE FROM battle_backfill WHERE uid=?1
+                 AND EXISTS(SELECT 1 FROM users WHERE uid=?1 AND first_day=?2)",
+                params![id, first],
+            )?;
+        }
         store(&tx, id, rows)?
     } else {
         0

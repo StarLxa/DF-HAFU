@@ -111,6 +111,14 @@ def run(folder):
         assert summary['trend'][-1][1:]==[123,1,1]
         shared=public('view',name='aa',size=1,manage=True,trend=True)
         assert 'trend' not in shared and 'day' not in shared
+        chart=public('view',name='aa',size=1,trend=True)
+        assert chart['trend']==summary['trend'] and chart['day']==summary['day']
+        for hidden in ('games','today','yesterday'):
+            a('settings',**prefs(a,alias1='aa',alias2='first',**{hidden:False}))
+            for viewer in [a,public]:
+                limited=viewer('view',name='aa',trend=True)
+                assert 'trend' not in limited and 'day' not in limited
+            a('settings',**prefs(a,alias1='aa',alias2='first',**{hidden:True}))
         assert len(shared['matches'])==1 and shared['count']==3 and not {'uid','total','balance'}&shared.keys() and 'sensitive' not in json.dumps(shared)
         a('adjust',id=o['goal']['id'],currency='rmb',amount='0.01');assert personal()['goal']['target']==2100
         a('adjust',id=o['goal']['id'],minus=True,currency='hafu',amount='2000')

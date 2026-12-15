@@ -17,6 +17,7 @@ macro_rules! javascript {
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/ledger.js", javascript!("ledger.js"))
+        .route("/board.js", javascript!("board.js"))
         .route("/maps.js", javascript!("maps.js"))
         .route("/app.js", javascript!("app.js"))
         .route("/ui.js", javascript!("ui.js"))
@@ -34,7 +35,9 @@ pub(super) fn routes() -> Router<App> {
                     concat!(
                         include_str!("../web/app.css"),
                         "\n",
-                        include_str!("../web/tasks.css")
+                        include_str!("../web/tasks.css"),
+                        "\n",
+                        include_str!("../web/board.css")
                     ),
                 )
             }),

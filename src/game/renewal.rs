@@ -206,6 +206,7 @@ async fn validated_rotation_and_rollback() {
     use axum::{Router, routing::post};
     use std::sync::atomic::{AtomicUsize, Ordering};
     static MODE: AtomicUsize = AtomicUsize::new(0);
+    static NEWEST: AtomicUsize = AtomicUsize::new(8);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     wegame::TEST_ENDPOINT
         .set(format!("http://{}", listener.local_addr().unwrap()))
@@ -304,16 +305,17 @@ async fn validated_rotation_and_rollback() {
         assert_eq!(body,json!({"from_src":"df_web","size":5,"openid":"role","area":36,"queue":"sol","after":body["after"],"account_type":1,"filters":[]}));
         if MODE.load(Ordering::SeqCst)==15 {
             let row=|n:u32|json!({"mapId":2202,"dtEventTime":format!("2026-12-15 12:00:{n:02}"),"roomId":n,"gameResult":0,"ProfitLoss":100});
+            let newest=NEWEST.load(Ordering::SeqCst) as u32;
             if body["after"].is_null(){
                 note("first");
-                return Json(json!({"sols":(1..=8).rev().map(row).collect::<Vec<_>>() }));
+                return Json(json!({"sols":(newest-7..=newest).rev().map(row).collect::<Vec<_>>() }));
             }
-            assert_eq!(body["after"],"2026-12-15 12:00:02");
+            assert_eq!(body["after"],row(newest-6)["dtEventTime"]);
             note("second");
             if !ORDER.lock().unwrap().iter().any(|v|v.0=="verify"){
                 return Json(json!({"result":{"error_code":8000022}}));
             }
-            return Json(json!({"sols":[row(1)]}));
+            return Json(json!({"sols":(1..=newest-7).rev().take(8).map(row).collect::<Vec<_>>() }));
         }
         if MODE.load(Ordering::SeqCst)==0 {
             assert!(h["cookie"].to_str().unwrap().contains("tgp_biz_ticket=biz-role0"));
@@ -473,6 +475,55 @@ async fn validated_rotation_and_rollback() {
         "mock page gap {} ms",
         order[3].1.duration_since(order[2].1).as_millis()
     );
+    // Extending the range must allow an older game to be recovered even when
+    // the first room on page one is already known. Clear the request on commit.
+    db.execute_batch(
+        "UPDATE users SET first_day=1609545600 WHERE uid=2;
+         DELETE FROM games WHERE uid=2 AND room='1';",
+    )
+    .unwrap();
+    ledger::change(&db, 2, "range", &json!({"first":"2021-01-01T12:00"})).unwrap();
+    ORDER.lock().unwrap().clear();
+    let backfill = super::sync(&app, 2, Trigger::Authorized).await.unwrap();
+    assert_eq!(backfill["required"], true);
+    let backfill = super::sync(&app, 2, Trigger::Verify("token".into(), "nonce".into()))
+        .await
+        .unwrap();
+    assert_eq!(backfill["added"], 1);
+
+    // A full response is not sufficient reason to request another page.
+    for (newest, added) in [(8, 0), (11, 3), (18, 7)] {
+        NEWEST.store(newest, Ordering::SeqCst);
+        ORDER.lock().unwrap().clear();
+        let update = super::sync(&app, 2, Trigger::Authorized).await.unwrap();
+        assert_eq!(update["ok"], true);
+        assert_eq!(update["added"], added);
+        let requests = ORDER.lock().unwrap();
+        assert_eq!(requests.iter().filter(|s| s.0 == "first").count(), 1);
+        assert!(!requests.iter().any(|s| s.0 == "second"));
+    }
+    // Nine new games: resume page two after verification, then stop at 18
+    // even though that page also has a lookahead.
+    NEWEST.store(27, Ordering::SeqCst);
+    ORDER.lock().unwrap().clear();
+    let interrupted = super::sync(&app, 2, Trigger::Authorized).await.unwrap();
+    assert_eq!(interrupted["required"], true);
+    assert_eq!(interrupted["added"], 0);
+    let completed = super::sync(&app, 2, Trigger::Verify("token".into(), "nonce".into()))
+        .await
+        .unwrap();
+    assert_eq!(completed["added"], 9);
+    assert_eq!(
+        ORDER
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|s| s.0)
+            .filter(|x| matches!(*x, "first" | "second" | "verify"))
+            .collect::<Vec<_>>(),
+        ["first", "second", "verify", "second"]
+    );
+    NEWEST.store(8, Ordering::SeqCst);
     ORDER.lock().unwrap().clear();
     let auth = wegame::candidate(
         &app.client,

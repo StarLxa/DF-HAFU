@@ -15,6 +15,9 @@ const $ = (s) => document.querySelector(s),
         })[t],
     );
 const icons = {
+  expand: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
+  shrink: "M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",
+  line: "M3 18l6-7 4 3 8-9m-6 0h6v6",
   done: "M4 12l5 5L20 6",
   notice: "M3 10h5l12-6v16L8 14H3zM8 10v4m-3 0 2 6h3l-2-6",
   calendar: "M4 5h16v16H4zM4 10h16M8 3v4m8-4v4M8 14h2m4 0h2m-8 3h2",

@@ -45,6 +45,8 @@ fn next_page_delay() -> Duration {
 #[derive(Deserialize, Serialize)]
 struct PendingPage {
     cutoff: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    latest_room: Option<String>,
     at: i64,
     rows: Vec<Match>,
     cursor: Option<String>,
@@ -103,6 +105,13 @@ pub(crate) fn parse_time(value: &str) -> Result<DateTime<Utc>, Failure> {
 }
 
 fn page(payload: &Value) -> Result<(Vec<Match>, Option<String>), Failure> {
+    page_until(payload, None)
+}
+
+fn page_until(
+    payload: &Value,
+    latest_room: Option<&str>,
+) -> Result<(Vec<Match>, Option<String>), Failure> {
     if let Some(code) = payload.pointer("/result/error_code")
         && code.as_i64() != Some(0)
         && code.as_str() != Some("0")
@@ -125,16 +134,34 @@ fn page(payload: &Value) -> Result<(Vec<Match>, Option<String>), Failure> {
         .unwrap()
         .iter()
         .filter(|row| row["mapId"].as_u64() != Some(80));
-    let battles = visible
-        .by_ref()
-        .take(DISPLAY_ROWS)
-        .map(Battle::deserialize)
-        .collect::<Result<Vec<_>, _>>()?;
-    // The extra record is only a lookahead. It must be fetched again on the next page.
-    let cursor = visible
-        .next()
-        .and_then(|_| battles.last())
-        .map(|b| b.dt_event_time.clone());
+    let mut battles = Vec::with_capacity(DISPLAY_ROWS);
+    let mut reached_at = None;
+    for row in visible.by_ref().take(DISPLAY_ROWS) {
+        // Refresh corrections to the known room and keep other games settled
+        // at the same time. Older rows need no decoding or database writes.
+        if reached_at.is_some() && row["dtEventTime"].as_str() != reached_at {
+            break;
+        }
+        let battle = Battle::deserialize(row)?;
+        if latest_room.is_some_and(|room| battle.room_id.text() == room) {
+            reached_at = row["dtEventTime"].as_str();
+        }
+        battles.push(battle);
+    }
+    // The lookahead is never imported here, but its ID can save a whole request.
+    let cursor = if reached_at.is_some() {
+        None
+    } else {
+        visible
+            .next()
+            .filter(|next| {
+                !latest_room.is_some_and(|room| {
+                    TextOrInt::deserialize(&next["roomId"]).is_ok_and(|id| id.text() == room)
+                })
+            })
+            .and_then(|_| battles.last())
+            .map(|b| b.dt_event_time.clone())
+    };
     let matches = battles
         .into_iter()
         .map(|battle| {
@@ -643,17 +670,22 @@ impl Session<'_> {
             .take()
             .filter(|a| (0..300).contains(&(crate::now() - crate::num(a, "at"))))
     }
-    pub fn resuming(&self, cutoff: i64) -> bool {
-        self.auth
-            .pending
-            .as_ref()
-            .is_some_and(|p| p.cutoff == cutoff && (0..600).contains(&(crate::now() - p.at)))
+    pub fn resuming(&self, cutoff: i64, latest_room: Option<&str>) -> bool {
+        self.auth.pending.as_ref().is_some_and(|p| {
+            p.cutoff == cutoff
+                && p.latest_room.as_deref() == latest_room
+                && (0..600).contains(&(crate::now() - p.at))
+        })
     }
-    pub async fn games(&mut self, cutoff: i64) -> Result<Vec<Match>, Failure> {
+    pub async fn games(
+        &mut self,
+        cutoff: i64,
+        latest_room: Option<&str>,
+    ) -> Result<Vec<Match>, Failure> {
         if self.auth.openid.trim().is_empty() {
             return Err("战绩角色缺失".into());
         }
-        let resume = self.resuming(cutoff);
+        let resume = self.resuming(cutoff, latest_room);
         let mut batch = self
             .auth
             .pending
@@ -661,6 +693,7 @@ impl Session<'_> {
             .filter(|_| resume)
             .unwrap_or_else(|| PendingPage {
                 cutoff,
+                latest_room: latest_room.map(str::to_owned),
                 at: crate::now(),
                 rows: Vec::new(),
                 cursor: None,
@@ -686,7 +719,7 @@ impl Session<'_> {
                     return Err(e);
                 }
             };
-            let (rows, next) = page(&payload)?;
+            let (rows, next) = page_until(&payload, latest_room)?;
             let reached = rows
                 .last()
                 .is_some_and(|r| r.match_time.timestamp() < cutoff);
@@ -728,6 +761,26 @@ struct Verification {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn incremental_boundary_is_a_room_not_a_timestamp() {
+        let row = |id: Value| {
+            json!({
+                "mapId":2202, "dtEventTime":"2026-12-15 12:00:08",
+                "roomId":id,"gameResult":0,"ProfitLoss":"123"
+            })
+        };
+        let payload = json!({"sols":[
+            row(json!("new")), row(json!("18446744073709551610")), row(json!("same-time")),
+            {"dtEventTime":"2026-12-15 12:00:07","roomId":"old"}
+        ]});
+        let (matches, next) = page_until(&payload, Some("18446744073709551610")).unwrap();
+        assert_eq!(matches.len(), 3);
+        assert_eq!(matches[2].match_id, "same-time");
+        assert!(next.is_none());
+        // Without the exact boundary, invalid rows must still fail the batch.
+        assert!(page_until(&payload, Some("another-room")).is_err());
+    }
+
     #[test]
     fn web_pagination_filters_before_lookahead() {
         let row = |i: i64| json!({"roomId":i,"dtEventTime":format!("2026-12-15 12:00:{i:02}"),"mapId":2202,"gameResult":0,"ProfitLoss":"123"});

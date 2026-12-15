@@ -81,6 +81,8 @@ NODE_PATH="$TMPDIR/hafu-browser/node_modules" node tests/browser.cjs
 
 首次绑定或重新授权后立即同步。之后打开账本或个人后台时，距离上次成功同步超过 30 分钟才自动拉取。平台另行检查授权，默认每 60 分钟一次。
 
+日常同步按账号查找数据库中最新一局的房间 ID，遇到该局就停止翻页。首次同步或将账本起始时间提前时，会继续读取历史对局，直到起始时间或列表末尾。补录成功后恢复增量同步。
+
 [查看会话维护、分页、验证流程和历史分析报告](docs/wegame/README.md)
 
 ## 模块与维护
@@ -94,6 +96,7 @@ NODE_PATH="$TMPDIR/hafu-browser/node_modules" node tests/browser.cjs
 | 定期授权检查和重试 | `src/game/renewal.rs` |
 | WeGame 授权检查、换票和网页会话 | `src/wegame/maintenance.rs`、`src/wegame/web_session.rs` |
 | 页面入口、可复用控件、时间与数字格式 | `web/app.js`、`web/ui.js` |
+| 公开账本的目标进度、7 / 14 / 30 天收益图和战局展开视图 | `web/board.js`、`web/board.css` |
 | 账本指标、对局表格和分页 | `web/ledger.js` |
 | 访问触发、同步按钮反馈、验证接续 | `web/sync.js` |
 | 平台设置、个人游戏账号、两页共用样式 | `web/platform.js`、`web/game.js`、`web/tasks.css` |

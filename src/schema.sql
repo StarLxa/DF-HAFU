@@ -42,6 +42,11 @@ CREATE TABLE IF NOT EXISTS battle_details(
  PRIMARY KEY(uid,room), FOREIGN KEY(uid,room) REFERENCES games(uid,room) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS game_time ON games(uid,at DESC,room);
+-- A requested extension of the history range survives restarts and verification.
+CREATE TABLE IF NOT EXISTS battle_backfill(
+ uid INTEGER PRIMARY KEY REFERENCES users ON DELETE CASCADE,
+ previous_start INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS revisions(
  uid INTEGER NOT NULL REFERENCES users ON DELETE CASCADE,room TEXT NOT NULL,
  changed INTEGER DEFAULT(unixepoch()),old TEXT NOT NULL);

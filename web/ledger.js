@@ -280,6 +280,7 @@ function pager(v, page, size) {
 export {
   types,
   thirds,
+  incomeDay,
   metrics,
   flipIncomeDay,
   goalDetails,
