@@ -40,6 +40,7 @@ process.on("exit", () => server.kill());
     const fill = async (k, v) => p.fill('input[name="' + k + '"]', v);
     const submit = async (id) => p.click("#" + id + " button.primary");
     for (const [w, h] of [
+      [568, 320],
       [1360, 860],
       [390, 844],
       [320, 568],
@@ -64,17 +65,29 @@ process.on("exit", () => server.kill());
       console.log(w, h, check);
       await shot("demo" + w);
       assert(check.slice(0, 3).every((i) => i < 3));
+      assert.equal(await p.locator(".earnHead h2").innerText(), "净收益");
+      for (const days of [7, 14, 30]) {
+        await p.click(`[data-act="days:${days}"]`);
+        assert.equal(await p.locator(".sample").count(), days);
+        assert.equal(await p.locator(".earnPlot svg path").count(), 2);
+        assert.match(
+          await p.locator(".earnHead small").innerText(),
+          new RegExp(`近 ${days} 天累计`),
+        );
+        assert(
+          await p
+            .locator(".earnHead")
+            .evaluate(
+              (head) =>
+                head.scrollWidth <= head.clientWidth + 1 &&
+                head.querySelector("small").offsetHeight < 22,
+            ),
+        );
+      }
       if (w === 1360 || w === 390) {
-        assert.equal(await p.locator(".sample").count(), 7);
         await p.click('[data-act="detail"]');
         await p.waitForSelector("#modal[open]");
         await p.keyboard.press("Escape");
-        await p.click('[data-act="days:14"]');
-        assert.equal(await p.locator(".sample").count(), 14);
-        await p.click("[data-act=chartMode]");
-        assert.equal(await p.locator(".dayBar").count(), 14);
-        await p.click('[data-act="days:30"]');
-        assert.equal(await p.locator(".dayBar").count(), 30);
         await p.locator(".sample").last().hover();
         assert(await p.locator(".sample .readout").last().isVisible());
         await p.click("[data-act=focusRecords]");
@@ -89,13 +102,48 @@ process.on("exit", () => server.kill());
           (n) => document.querySelectorAll(".bodyrows tbody tr").length === n,
           check[3],
         );
-        assert.equal(await p.locator(".dayBar").count(), 30);
+        assert.equal(await p.locator(".sample").count(), 30);
       }
       await p.click("[data-act=next]");
       await p.waitForFunction(() =>
         document.querySelector(".pager").innerText.includes("第 2"),
       );
     }
+    // Use a fixed loss and a missing day to check both series and period boundaries.
+    await p.setViewportSize({ width: 320, height: 568 });
+    await p.route("**/api/view", async (route) => {
+      const response = await route.fetch(),
+        v = await response.json();
+      v.day = Date.UTC(2026, 11, 15, 16) / 1000;
+      v.trend = [
+        ["2026-12-09", 3000000, 1],
+        ["2026-12-14", 50000000, 2],
+        ["2026-12-16", -7440000, 1],
+      ];
+      await route.fulfill({ response, json: v });
+    });
+    await go("/u/demo", ".earnPlot");
+    await p.click('[data-act="days:7"]');
+    assert.match(
+      await p.locator(".earnHead small").innerText(),
+      /近 7 天累计\s*\+42\.56M/,
+    );
+    assert.match(
+      await p.locator(".sample").nth(5).getAttribute("aria-label"),
+      /无常规对局，累计净收益 \+50,000,000/,
+    );
+    await p.locator(".sample").last().focus();
+    const readout = p.locator(".sample .readout").last();
+    assert.match(await readout.innerText(), /−7,440,000/);
+    assert.match(await readout.innerText(), /\+42,560,000/);
+    assert.notEqual(
+      await p.locator(".netLine").getAttribute("d"),
+      await p.locator(".totalLine").getAttribute("d"),
+    );
+    await p.click('[data-act="days:14"]');
+    assert.match(await p.locator(".earnHead small").innerText(), /\+45\.56M/);
+    await p.unroute("**/api/view");
+    await p.setViewportSize({ width: 844, height: 390 });
     // A stale preference from an older build must not affect a new page.
     await p.evaluate(() => localStorage.setItem("hafu.flip", "1"));
     let incomeDay = "yesterday";

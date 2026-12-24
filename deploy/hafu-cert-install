@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+src=/etc/letsencrypt/live/hafu-ip
+dst=/etc/caddy/hafu-tls
+install -d -o root -g caddy -m 0750 "$dst"
+if cmp -s "$src/fullchain.pem" "$dst/fullchain.pem" &&
+   cmp -s "$src/privkey.pem" "$dst/privkey.pem" && [ ! -e "$dst/.reload" ]; then
+    exit 0
+fi
+touch "$dst/.reload"
+for file in fullchain.pem privkey.pem; do
+    install -o root -g caddy -m 0640 "$src/$file" "$dst/$file.next"
+    mv -f "$dst/$file.next" "$dst/$file"
+done
+systemctl reload caddy
+unlink "$dst/.reload"

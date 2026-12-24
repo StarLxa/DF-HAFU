@@ -13,7 +13,6 @@ import {
 import { types, thirds, incomeDay, progress, table, pager } from "./ledger.js";
 
 let days = 7,
-  daily = false,
   expanded = false;
 export function balances(v) {
   const field = (title, value, hint = "") =>
@@ -150,12 +149,11 @@ function series(v) {
       net,
       n,
       total,
-      value: daily ? net : total,
     };
   });
 }
 function plot(points) {
-  const values = points.map((d) => d.value);
+  const values = points.flatMap(({ net, total }) => [net, total]);
   const max = Math.max(0, ...values),
     min = Math.min(0, ...values);
   const spread = max - min || 1;
@@ -169,24 +167,25 @@ function plot(points) {
   );
   const upper = max === min ? step : Math.ceil(max / step) * step,
     lower = max === min ? -step : Math.floor(min / step) * step;
-  const x = (i) => (daily ? ((i + 0.5) * 100) / days : (i * 100) / (days - 1)),
+  const x = (i) => (i * 100) / (days - 1),
     y = (n) => (100 * (upper - n)) / (upper - lower);
   const ticks = Array.from(
     { length: Math.round((upper - lower) / step) + 1 },
     (_, i) => upper - i * step,
   );
-  const line = points
-    .map(({ value }, i) => {
-      if (!i) return "M0 " + y(value);
-      const span = (100 / (days - 1)) * 0.38;
-      return `C${x(i - 1) + span} ${y(values[i - 1])} ${x(i) - span} ${y(value)} ${x(i)} ${y(value)}`;
-    })
-    .join("");
-  const color = points.at(-1).total < 0 ? "var(--coral)" : "var(--mint)";
+  const curve = (key) =>
+    points
+      .map((point, i) => {
+        const height = y(point[key]);
+        if (!i) return "M0 " + height;
+        const span = (100 / (days - 1)) * 0.38;
+        return `C${x(i - 1) + span} ${y(points[i - 1][key])} ${x(i) - span} ${height} ${x(i)} ${height}`;
+      })
+      .join("");
   const axis = ticks
     .map(
       (n) =>
-        `<span class="gridLine" style="top:${y(n)}%"><span>${amount(
+        `<span class="gridLine${n === 0 ? " zero" : ""}" style="top:${y(n)}%"><span>${amount(
           Math.round(n),
           false,
         )
@@ -194,16 +193,12 @@ function plot(points) {
           .replace(/(\.\d)0(?=[BMK])/, "$1")}</span></span>`,
     )
     .join("");
-  const path = daily
-    ? points
-        .map(
-          ({ net }, i) =>
-            `<i class="dayBar ${net < 0 ? "loss" : ""}" style="left:${x(i)}%;top:${Math.min(y(0), y(net))}%;height:${Math.abs(y(net) - y(0))}%"></i>`,
-        )
-        .join("")
-    : `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="incomeFill" x2="0" y2="1"><stop stop-color="currentColor" stop-opacity=".29"/><stop offset="1" stop-color="currentColor" stop-opacity=".015"/></linearGradient></defs><path d="${line}L100 100H0Z" fill="url(#incomeFill)"/><path d="${line}" stroke="currentColor" stroke-width="2.4" vector-effect="non-scaling-stroke" fill="none"/></svg>`;
+  const path = `<svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" fill="none" stroke-linejoin="round" stroke-linecap="round">
+    <path class="totalLine" d="${curve("total")}" stroke="var(--cumulative)" stroke-width="2.4" vector-effect="non-scaling-stroke"/>
+    <path class="netLine" d="${curve("net")}" stroke="var(--daily)" stroke-width="2" vector-effect="non-scaling-stroke"/>
+  </svg>`;
   const nodes = points
-    .map(({ date, net, n, total, value }, i) => {
+    .map(({ date, net, n, total }, i) => {
       const tick =
         days === 7 ||
         i === 0 ||
@@ -212,24 +207,25 @@ function plot(points) {
       const label = n
         ? amount(net, true, true) + " · " + n + " 局"
         : "无常规对局";
-      const width = 100 / (daily ? days : days - 1);
+      const width = 100 / (days - 1);
       const left = Math.max(0, x(i) - width / 2),
         right = Math.min(100, x(i) + width / 2);
-      return `<span class="sample" tabindex="0" role="img" aria-label="${date} 当日 ${label}，累计 ${amount(total, true, true)}" style="left:${left}%;width:${right - left}%;--x:${((x(i) - left) * 100) / (right - left)}%;--y:${y(value)}%;--shift:-${x(i)}%">
-      <i></i>${tick ? `<small>${date}</small>` : ""}
-      <span class="readout"><b>${date}</b> · ${n + " 局"}<br>当日 ${n ? money(net, true) : "—"}<br>累计 ${money(total, true)}</span>
+      return `<span class="sample" tabindex="0" role="img" aria-label="${date} 净收益 ${label}，累计净收益 ${amount(total, true, true)}" style="left:${left}%;width:${right - left}%;--x:${((x(i) - left) * 100) / (right - left)}%;--net:${y(net)}%;--total:${y(total)}%;--shift:-${x(i)}%">
+      <i class="totalDot"></i><i class="netDot"></i>${tick ? `<small>${date}</small>` : ""}
+      <span class="readout"><b>${date}</b> · ${n + " 局"}<span class="netKey">净收益 <b>${n ? amount(net, true, true) : "—"}</b></span><span class="totalKey">累计净收益 <b>${amount(total, true, true)}</b></span></span>
     </span>`;
     })
     .join("");
-  return `<div class="earnPlot ${daily ? "bars" : "line"}" data-days="${days}" style="--series:${color};--days:${days}">${axis}${path}${nodes}</div>`;
+  return `<div class="earnPlot" data-days="${days}" role="group" aria-label="近 ${days} 天每日净收益与累计净收益">${axis}${path}${nodes}</div>`;
 }
 function chart(v) {
   const points = series(v),
     total = points.at(-1).total;
   return `<section class="card earnings">
-    <div class="earnHead"><button type="button" data-act="chartMode" class="chartMode" title="按北京时间统计常规对局，不含巅峰赛。点击切换${daily ? "累计" : "每日"}净收益">${icon(daily ? "chart" : "line")}${daily ? "每日净收益" : "累计净收益"}${icon("flip")}</button>
-      <strong title="近 ${days} 天合计 ${amount(total, true, true)}">${daily ? "<small>合计</small> " : ""}${money(total)}</strong>
-      <div class="durations" role="group" aria-label="收益时间范围">${[7, 14, 30].map((n) => `<button type="button" data-act="days:${n}" aria-pressed="${days === n}">${n} 天</button>`).join("")}</div>
+    <div class="earnHead">
+      <h2 class="netKey" title="按北京时间统计每日常规对局净收益，不含巅峰赛">净收益</h2>
+      <small class="totalKey" title="近 ${days} 天累计净收益 ${amount(total, true, true)}">近 ${days} 天累计 ${money(total)}</small>
+      <div class="durations" role="group" aria-label="收益时间范围">${[7, 14, 30].map((n) => `<button type="button" data-act="days:${n}" aria-label="${n} 天" aria-pressed="${days === n}">${n}<span> 天</span></button>`).join("")}</div>
     </div>
     ${points.some((p) => p.n) ? plot(points) : `<div class="noTrend">${icon("chart")}近 ${days} 天暂无常规对局</div>`}
   </section>`;
@@ -257,11 +253,10 @@ export function board(v, page, size) {
   return `<main class="ledger wrap board${focus ? " recordsOnly" : ""}">${header}${!v.matches && v.required ? btn("完成 WeGame 安全验证", "verify", "tiny") : ""}${panels}${records}${!panels && !records && !info ? blank("该主页暂未开放数据") : ""}</main>`;
 }
 export function switchChart(v, range) {
-  if (range) days = Number(range);
-  else daily = !daily;
+  days = Number(range);
   document.querySelector(".earnings").outerHTML = chart(v);
   document
-    .querySelector(range ? ".durations [aria-pressed=true]" : ".chartMode")
+    .querySelector(".durations [aria-pressed=true]")
     .focus({ preventScroll: true });
 }
 export function toggleRecords() {

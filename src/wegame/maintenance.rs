@@ -14,7 +14,7 @@ pub struct Report {
     pub reason: String,
     pub asset: Option<Value>,
 }
-fn diagnostic(e: Failure) -> &'static str {
+pub(super) fn diagnostic(e: Failure) -> &'static str {
     let msg = e.to_string();
     if msg == "请求受限" {
         "请求受限"
@@ -28,9 +28,11 @@ fn diagnostic(e: Failure) -> &'static str {
 }
 impl Account {
     async fn inspect_current(&mut self, c: &Client) -> Result<Value, &'static str> {
-        self.prepare(c, true).await?;
+        let verified_asset = self.prepare(c, true).await?;
         let mut next = self.qq.clone();
-        let result = self.inspect(c, &self.cookie, next.as_mut()).await;
+        let result = self
+            .inspect(c, &self.cookie, next.as_mut(), verified_asset)
+            .await;
         if result.is_ok() {
             self.qq = next;
         } else if let (Some(q), Some(n)) = (self.qq.as_mut(), next) {
@@ -43,18 +45,23 @@ impl Account {
         c: &Client,
         cookie: &str,
         mut qq: Option<&mut QqLogin>,
+        verified_asset: Option<Value>,
     ) -> Result<Value, &'static str> {
-        let role = request(
-            None,
-            c,
-            cookie,
-            qq.as_deref_mut(),
-            "GetRoleInfo",
-            role_body(),
-        )
-        .await
-        .map_err(diagnostic)?;
-        let asset = asset_values(&role, &self.openid).map_err(|_| "角色或资产校验失败")?;
+        let asset = if let Some(snapshot) = verified_asset {
+            snapshot
+        } else {
+            let role = request(
+                None,
+                c,
+                cookie,
+                qq.as_deref_mut(),
+                "GetRoleInfo",
+                role_body(),
+            )
+            .await
+            .map_err(diagnostic)?;
+            asset_values(&role, &self.openid).map_err(|_| "角色或资产校验失败")?
+        };
         let d = request(
             None,
             c,
@@ -102,8 +109,8 @@ impl Account {
                     }
                 })?;
         self.validate_id(&cookie)?;
-        qq.check_web(c, &cookie, true).await?;
-        let asset = self.inspect(c, &cookie, Some(&mut qq)).await?;
+        qq.check_web(c, &cookie, true, None).await?;
+        let asset = self.inspect(c, &cookie, Some(&mut qq), None).await?;
         self.qq = Some(qq);
         self.cookie = cookie;
         self.cookies_expire_at = deadlines;

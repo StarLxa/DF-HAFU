@@ -1,5 +1,5 @@
 [Unit]
-Description=HAFU Beta 2.1
+Description=HAFU Beta 2.2
 After=network-online.target
 Wants=network-online.target
 [Service]

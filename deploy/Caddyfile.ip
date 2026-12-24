@@ -1,0 +1,31 @@
+{
+	auto_https off
+	default_sni {$HAFU_HTTPS_HOST}
+}
+
+http://{$HAFU_HTTPS_HOST} {
+	handle /.well-known/acme-challenge/* {
+		root * /var/www/hafu-acme
+		file_server
+	}
+	handle {
+		redir https://{$HAFU_HTTPS_HOST}{uri} 308
+	}
+}
+
+:443 {
+	tls /etc/caddy/hafu-tls/fullchain.pem /etc/caddy/hafu-tls/privkey.pem
+	@ledger host {$HAFU_HTTPS_HOST}
+	handle @ledger {
+		encode zstd gzip
+		header {
+			X-Content-Type-Options nosniff
+			Referrer-Policy no-referrer
+			X-Frame-Options DENY
+		}
+		reverse_proxy 127.0.0.1:3210
+	}
+	handle {
+		respond 421
+	}
+}

@@ -249,32 +249,47 @@
   flex-direction: column;
   background: linear-gradient(130deg, #151f29, #101923);
   border-color: #273541;
+  --daily: #83b6ff;
+  --cumulative: var(--mint);
+  container-type: inline-size;
 }
 .earnHead {
-  gap: 12px;
+  gap: clamp(8px, 3cqw, 22px);
+  white-space: nowrap;
 }
-.board .chartMode {
-  padding: 0;
-  border: none;
-  gap: 7px;
-  background: none;
+.earnHead h2 {
   font-size: 15px;
+  font-weight: 650;
+}
+.earnHead small {
+  color: #aebfd0;
+  font-size: 13px;
+  font-weight: 450;
+}
+.earnHead small span {
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
-.chartMode .icon:first-child {
-  color: var(--mint);
+.earnings :is(.netKey, .totalKey) {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
-.chartMode .icon:last-child {
-  width: 13px;
-  color: var(--muted);
+.netKey,
+.netDot {
+  --series: var(--daily);
 }
-.chartMode:hover .icon:last-child {
-  color: var(--mint);
+.totalKey,
+.totalDot {
+  --series: var(--cumulative);
 }
-.earnHead strong {
-  font-size: 21px;
-  line-height: 1.2;
-  letter-spacing: -0.03em;
+.earnings :is(.netKey, .totalKey)::before {
+  content: "";
+  width: 16px;
+  height: 8px;
+  background:
+    radial-gradient(circle, var(--series) 3px, transparent 3.5px),
+    linear-gradient(var(--series) 0 0) center / 100% 2px no-repeat;
 }
 .durations {
   margin-left: auto;
@@ -286,6 +301,7 @@
   border: 1px solid #26313d;
 }
 .durations button {
+  gap: 2px;
   background: none;
   border: 0;
   font-weight: 500;
@@ -306,7 +322,6 @@
   position: relative;
   flex: 1;
   margin: clamp(17px, 2.5vh, 28px) 13px 24px 43px;
-  color: var(--series);
 }
 .earnPlot svg {
   position: absolute;
@@ -320,6 +335,9 @@
   left: 0;
   right: 0;
   border-top: 1px dashed #31404e;
+}
+.gridLine.zero {
+  border-top: 1px solid #566474;
 }
 .gridLine span,
 .sample small {
@@ -347,39 +365,28 @@
 .sample i {
   position: absolute;
   left: var(--x);
-  top: var(--y);
+  top: var(--total);
   transform: translate(-50%, -50%);
   border-radius: 50%;
-  display: none;
-}
-
-.line .sample i {
-  display: block;
   width: 7px;
   height: 7px;
   border: 2px solid var(--series);
   background: var(--panel);
 }
-.line .sample:last-child i,
+.sample .netDot {
+  top: var(--net);
+  width: 6px;
+  height: 6px;
+}
+.sample:last-child i,
 .sample:is(:focus, :hover) i {
-  display: block;
   background: var(--series);
-  box-shadow:
-    0 0 0 5px #50eabc20,
-    0 0 14px #50eabc57;
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--series) 14%, transparent);
 }
-.earnPlot[data-days="30"] .sample:not(:last-child):not(:is(:hover, :focus)) i {
+.earnPlot:not([data-days="7"])
+  .sample:not(:last-child):not(:is(:hover, :focus))
+  i {
   display: none;
-}
-.dayBar {
-  position: absolute;
-  transform: translateX(-50%);
-  width: min(30px, 55% / var(--days));
-  background: var(--mint);
-  border-radius: 3px;
-}
-.dayBar.loss {
-  background: var(--coral);
 }
 .sample:is(:hover, :focus):before {
   content: "";
@@ -405,6 +412,11 @@
   color: #c2ceda;
   line-height: 1.75;
   white-space: nowrap;
+}
+.readout span b {
+  color: var(--series);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
 }
 .sample:is(:hover, :focus) .readout {
   display: block;
@@ -469,14 +481,6 @@
   font-size: 9px;
   text-align: center;
 }
-.earnHead strong small {
-  font-size: 11px;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-.board .chartMode:focus-visible {
-  outline-offset: 2px;
-}
 .board .battle-table .agent {
   box-shadow: none;
 }
@@ -504,15 +508,6 @@
   .summaryBand .card {
     padding-inline: 16px;
   }
-  .earnHead {
-    gap: 8px;
-  }
-  .earnHead strong {
-    font-size: 18px;
-  }
-  .board .chartMode {
-    font-size: 13px;
-  }
   .durations button {
     padding: 4px 7px;
   }
@@ -531,9 +526,6 @@
   }
   .board .bar {
     gap: 10px;
-  }
-  .chartMode .icon:first-child {
-    display: none;
   }
   .board .matches .battle-table .gain {
     font-size: 12px;
@@ -642,16 +634,6 @@
   .earnPlot {
     margin: 15px 10px 20px 34px;
   }
-  .earnHead {
-    gap: 6px;
-  }
-  .earnHead strong {
-    font-size: 16px;
-  }
-  .board .chartMode {
-    font-size: 12px;
-    gap: 4px;
-  }
   .durations {
     padding: 2px;
     gap: 0;
@@ -715,22 +697,6 @@
   }
   .durations button {
     padding-inline: 4px;
-  }
-  .earnHead strong {
-    font-size: 14px;
-  }
-  .earnHead strong small {
-    display: none;
-  }
-  .earnHead:has(.chartMode) {
-    gap: 4px;
-  }
-  .earnHead strong:has(small) {
-    font-size: 12px;
-  }
-  .earnHead strong:has(small) small {
-    display: inline;
-    font-size: 9px;
   }
   .goalValues strong {
     font-size: 26px;
@@ -829,9 +795,6 @@
   .gridLine:nth-child(even) span {
     display: none;
   }
-  .earnHead strong small {
-    font-size: 10px;
-  }
   .goalValues strong {
     font-size: 26px;
   }
@@ -856,5 +819,66 @@
   }
   .board .matches .pager {
     padding: 0;
+  }
+}
+
+@container (max-width: 420px) {
+  .earnHead h2 {
+    font-size: 13px;
+  }
+  .earnHead small {
+    font-size: 11px;
+  }
+  .earnHead :is(.netKey, .totalKey) {
+    gap: 4px;
+  }
+  .earnHead :is(.netKey, .totalKey)::before {
+    width: 11px;
+  }
+  .durations button {
+    padding-inline: 5px;
+    font-size: 11px;
+  }
+}
+@container (max-width: 332px) {
+  .earnHead {
+    gap: 6px;
+  }
+  .earnHead h2 {
+    font-size: 12px;
+  }
+  .earnHead :is(.netKey, .totalKey)::before {
+    width: 6px;
+  }
+  .durations {
+    gap: 0;
+    padding: 2px;
+  }
+  .durations button {
+    padding-inline: 3px;
+  }
+}
+
+@container (max-width: 300px) {
+  .durations button {
+    min-width: 20px;
+    padding-inline: 2px;
+  }
+  .durations button span {
+    display: none;
+  }
+  .earnHead {
+    gap: 4px;
+  }
+  .earnHead small {
+    font-size: 10.5px;
+  }
+  .earnHead :is(.netKey, .totalKey) {
+    gap: 3px;
+  }
+  .earnPlot[data-days="7"] .sample:nth-child(even of .sample) small,
+  .earnPlot[data-days="14"] .sample:nth-child(4n + 3 of .sample) small,
+  .earnPlot[data-days="30"] .sample:nth-child(10n + 6 of .sample) small {
+    display: none;
   }
 }

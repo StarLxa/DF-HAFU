@@ -107,18 +107,19 @@ pub(super) async fn sync(app: &App, id: i64, trigger: Trigger) -> R<V> {
     let mut asset_status = old["assetStatus"].clone();
     let mut asset_attempt = old["assetAttempt"].clone();
     let result = async {
-        if let Some((t, r)) = verify.clone() {
+        let checked = if let Some((t, r)) = verify.clone() {
             session.verify(t, r).await?;
             verified_ok = true;
+            None
         } else {
-            session.prepare().await?;
-        }
+            session.prepare().await?
+        };
         // Reuse the role verified during QR confirmation, or retry the exact
         // interrupted list request after an interactive security check.
         if !verified_ok || !session.resuming(first, latest.as_deref()) {
             asset_attempt = json!(now());
             asset_status = json!("更新失败，保留缓存");
-            let role = match session.take_initial_asset() {
+            let role = match checked.or(session.take_initial_asset()) {
                 Some(a) => Some(a),
                 None => session.role_assets().await?,
             };
@@ -204,8 +205,10 @@ pub async fn refresh_assets(app: App, id: i64) -> R<()> {
     };
     let mut verify = false;
     let asset = match async {
-        session.prepare().await?;
-        session.assets().await
+        match session.prepare().await? {
+            Some(snapshot) => Ok(snapshot),
+            None => session.assets().await,
+        }
     }
     .await
     {

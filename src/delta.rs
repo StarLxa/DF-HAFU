@@ -62,9 +62,8 @@ fn network_error(stage: &str, error: reqwest::Error) -> ApiError {
 async fn send(
     request: reqwest::RequestBuilder,
     stage: &str,
-) -> Result<reqwest::Response, ApiError> {
-    request
-        .send()
+) -> Result<crate::request_log::LoggedResponse, ApiError> {
+    crate::request_log::send(request)
         .await
         .map_err(|e| network_error(stage, e))?
         .error_for_status()
@@ -241,49 +240,51 @@ pub async fn start() -> Result<(Attempt, Value), ApiError> {
     let third_app = "0";
     let jump = "https://www.wegame.com.cn/login/callback.html?t=qq&c=0&a=0";
     let image = {
-        attempt
-            .client
-            .get("https://xui.ptlogin2.qq.com/cgi-bin/xlogin")
-            .query(&[
-                ("appid", login_app),
-                ("daid", daid),
-                ("style", "33"),
-                ("login_text", "登录"),
-                ("hide_title_bar", "1"),
-                ("hide_border", "1"),
-                ("target", "self"),
-                ("s_url", jump),
-                ("pt_3rd_aid", third_app),
-                ("theme", "2"),
-            ])
-            .send()
-            .await
-            .map_err(upstream)?
-            .error_for_status()
-            .map_err(upstream)?;
-        let bytes = attempt
-            .client
-            .get("https://xui.ptlogin2.qq.com/ssl/ptqrshow")
-            .query(&[
-                ("appid", login_app),
-                ("e", "2"),
-                ("l", "M"),
-                ("s", "3"),
-                ("d", "72"),
-                ("v", "4"),
-                ("daid", daid),
-                ("pt_3rd_aid", third_app),
-                ("u1", jump),
-                ("t", &format!("0.{}", Utc::now().timestamp_millis())),
-            ])
-            .send()
-            .await
-            .map_err(upstream)?
-            .error_for_status()
-            .map_err(upstream)?
-            .bytes()
-            .await
-            .map_err(upstream)?;
+        crate::request_log::send(
+            attempt
+                .client
+                .get("https://xui.ptlogin2.qq.com/cgi-bin/xlogin")
+                .query(&[
+                    ("appid", login_app),
+                    ("daid", daid),
+                    ("style", "33"),
+                    ("login_text", "登录"),
+                    ("hide_title_bar", "1"),
+                    ("hide_border", "1"),
+                    ("target", "self"),
+                    ("s_url", jump),
+                    ("pt_3rd_aid", third_app),
+                    ("theme", "2"),
+                ]),
+        )
+        .await
+        .map_err(upstream)?
+        .error_for_status()
+        .map_err(upstream)?;
+        let bytes = crate::request_log::send(
+            attempt
+                .client
+                .get("https://xui.ptlogin2.qq.com/ssl/ptqrshow")
+                .query(&[
+                    ("appid", login_app),
+                    ("e", "2"),
+                    ("l", "M"),
+                    ("s", "3"),
+                    ("d", "72"),
+                    ("v", "4"),
+                    ("daid", daid),
+                    ("pt_3rd_aid", third_app),
+                    ("u1", jump),
+                    ("t", &format!("0.{}", Utc::now().timestamp_millis())),
+                ]),
+        )
+        .await
+        .map_err(upstream)?
+        .error_for_status()
+        .map_err(upstream)?
+        .bytes()
+        .await
+        .map_err(upstream)?;
         attempt.qr_sig = jar_value(
             &attempt.jar,
             "https://xui.ptlogin2.qq.com/ssl/ptqrshow",
@@ -343,6 +344,7 @@ async fn connect_wegame(a: &Attempt, jump: &str) -> Result<wegame::Account, ApiE
             qq.paths.insert(key.into(), scope.into());
         }
     }
+    drop(login_response);
     let cookie = exchange_wegame(&a.client, &mut qq, "").await?;
 
     wegame::candidate(&a.client, cookie, qq)

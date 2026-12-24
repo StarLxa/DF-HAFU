@@ -102,7 +102,7 @@ fn cached_at(index: Index, path: &Path) -> Option<i64> {
 }
 
 async fn refresh(index: Index, client: &reqwest::Client, path: &Path) -> Result<usize, Failure> {
-    let mut response = client.get(index.config().0).send().await?;
+    let mut response = crate::request_log::send(client.get(index.config().0)).await?;
     if response.status() != reqwest::StatusCode::OK {
         return Err(format!("HTTP {}", response.status()).into());
     }

@@ -3,6 +3,7 @@ use crate::delta::{update_session, web_cookie};
 
 const CHECK: &str = "/api/forum/lua/tgpforum_auth_svr/checklogin";
 const BIZ: &str = "tgp_biz_ticket";
+const ROLE: &str = "/api/v1/wegame.pallas.dfm.DfmBattle/GetRoleInfo";
 const BATTLE: &str = "/api/v1/wegame.pallas.dfm.DfmBattle/GetBattleList";
 
 /// Safe for the owner's dashboard. Never store response text, identities or cookies here.
@@ -30,8 +31,11 @@ fn digits(value: &Value) -> Option<String> {
 }
 
 impl QqLogin {
+    fn has_business(&self) -> bool {
+        cookie_value(&web_cookie(Some(self), "", BATTLE), BIZ).is_some()
+    }
     pub(super) fn web_status(&self) -> Value {
-        let ready = cookie_value(&web_cookie(Some(self), "", BATTLE), BIZ).is_some();
+        let ready = self.has_business();
         json!({"check": self.web, "available": ready, "cookieDeadline": self.session.get(BIZ).and_then(|v|v.1)})
     }
     pub(super) fn battle_sent(&mut self, cookie: &str) {
@@ -47,41 +51,48 @@ impl QqLogin {
         c: &Client,
         core: &str,
         force: bool,
-    ) -> Result<(), &'static str> {
+        bound_role: Option<&str>,
+    ) -> Result<Option<Value>, &'static str> {
         let now = crate::now();
         if !force && self.web.result == "通过" && (0..300).contains(&(now - self.web.at)) {
-            return Ok(());
+            return Ok(None);
         }
         self.web = WebCheck {
             at: now,
             ..Default::default()
         };
-        let result = self.fetch_web(c, core).await;
-        self.web.result = result.unwrap_or_else(|e| e).to_owned();
+        let result = self.fetch_web(c, core, bound_role).await;
+        self.web.result = result.as_ref().err().copied().unwrap_or("通过").to_owned();
         // The web SDK and the battle service can disagree. Only the latter can
         // confirm that a usable game session has stopped working.
         match result {
             Err(e @ ("请求受限" | "账号不匹配" | "需要安全验证")) => Err(e),
-            _ => Ok(()),
+            Ok(asset) => Ok(asset),
+            Err(_) => Ok(None),
         }
     }
-    async fn fetch_web(&mut self, c: &Client, core: &str) -> Result<&'static str, &'static str> {
-        let response = c
-            .get(service_url(CHECK))
-            .query(&[
-                ("agent_client_type", "1"),
-                ("t", &Utc::now().timestamp_millis().to_string()),
-                ("from_src", "we.game.site"),
-            ])
-            .header(COOKIE, web_cookie(Some(self), core, CHECK))
-            .header("Referer", "https://www.wegame.com.cn/home/")
-            .header("Accept", "*/*")
-            .header("Content-Type", "application/json")
-            .header("Accept-Language", "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7")
-            .timeout(Duration::from_secs(5))
-            .send()
-            .await
-            .map_err(|_| "连接失败")?;
+    async fn fetch_web(
+        &mut self,
+        c: &Client,
+        core: &str,
+        bound_role: Option<&str>,
+    ) -> Result<Option<Value>, &'static str> {
+        let response = crate::request_log::send(
+            c.get(service_url(CHECK))
+                .query(&[
+                    ("agent_client_type", "1"),
+                    ("t", &Utc::now().timestamp_millis().to_string()),
+                    ("from_src", "we.game.site"),
+                ])
+                .header(COOKIE, web_cookie(Some(self), core, CHECK))
+                .header("Referer", "https://www.wegame.com.cn/home/")
+                .header("Accept", "*/*")
+                .header("Content-Type", "application/json")
+                .header("Accept-Language", "en-US,en;q=0.9,zh-CN;q=0.8,zh;q=0.7")
+                .timeout(Duration::from_secs(5)),
+        )
+        .await
+        .map_err(|_| "连接失败")?;
         self.web.http = Some(response.status().as_u16());
         if response.status().as_u16() == 429 {
             return Err("请求受限");
@@ -91,7 +102,7 @@ impl QqLogin {
         }
         let mut next = self.clone();
         let explicit = update_session(&mut next, &response, CHECK).map_err(|_| "账号不匹配")?;
-        let data: Value = response.json().await.map_err(|_| "网页响应异常")?;
+        let (data, mut log) = response.json_traced().await.map_err(|_| "网页响应异常")?;
         self.web.code = data["result"]
             .as_i64()
             .and_then(|v| i32::try_from(v).ok())
@@ -110,11 +121,52 @@ impl QqLogin {
         }
         let d = &data["data"];
         let id = digits(&d["tgpid"]).ok_or("网页身份缺失")?;
-        let qq = digits(&d["uin"]).ok_or("网页身份缺失")?;
-        if Some(id.as_str()) != cookie_value(core, "tgp_id")
-            || qq.trim_start_matches('0') != self.uin.trim_start_matches('0')
-        {
+        if Some(id.as_str()) != cookie_value(core, "tgp_id") {
             return Err("账号不匹配");
+        }
+        let mut asset = None;
+        if let Some(raw) = d.get("uin") {
+            let qq = digits(raw).ok_or("网页身份缺失")?;
+            if qq.trim_start_matches('0') != self.uin.trim_start_matches('0') {
+                return Err("账号不匹配");
+            }
+        } else {
+            // checklogin may omit uin on an existing session. Only try the
+            // replacement business cookie, never unrelated changes from this
+            // response. Keep the original session until its bound role matches.
+            let role = bound_role.filter(|v| !v.is_empty()).ok_or("网页身份缺失")?;
+            if !explicit.iter().any(|k| k == BIZ)
+                || !self.has_business()
+                || !next.has_business()
+                || cookie_value(&web_cookie(Some(&next), "", ROLE), BIZ).is_none()
+            {
+                return Err("网页身份缺失");
+            }
+            let mut candidate = self.clone();
+            candidate
+                .session
+                .insert(BIZ.into(), next.session[BIZ].clone());
+            candidate.paths.insert(BIZ.into(), next.paths[BIZ].clone());
+            candidate.web.code = self.web.code;
+            log.role_check();
+            let info = request(
+                None,
+                c,
+                core,
+                Some(&mut candidate),
+                "GetRoleInfo",
+                role_body(),
+            )
+            .await
+            .map_err(maintenance::diagnostic)?;
+            if role_openid(&info).ok().as_deref() != Some(role) {
+                return Err("账号不匹配");
+            }
+            asset = Some(asset_values(&info, role).map_err(|_| "角色或资产校验失败")?);
+            if !candidate.has_business() {
+                return Err("业务票不可用");
+            }
+            next = candidate;
         }
         let timing = |k: &str| digits(&d[k])?.parse::<i64>().ok().filter(|n| *n > 0);
         next.web.init = timing("biz_init_time").filter(|v| *v < 253402300800);
@@ -135,7 +187,8 @@ impl QqLogin {
             .into(),
         );
         *self = next;
-        Ok("通过")
+        log.applied(self.web.change.as_deref());
+        Ok(asset)
     }
 }
 
@@ -149,13 +202,19 @@ impl Account {
                     && expires.is_none_or(|at| at > crate::now())
             })
     }
-    pub(crate) async fn prepare(&mut self, c: &Client, force: bool) -> Result<(), &'static str> {
+    pub(crate) async fn prepare(
+        &mut self,
+        c: &Client,
+        force: bool,
+    ) -> Result<Option<Value>, &'static str> {
         if !self.usable_core() {
             return Err("授权失效");
         }
         if let Some(qq) = self.qq.as_mut() {
-            qq.check_web(c, &self.cookie, force).await?;
+            return qq
+                .check_web(c, &self.cookie, force, Some(&self.openid))
+                .await;
         }
-        Ok(())
+        Ok(None)
     }
 }

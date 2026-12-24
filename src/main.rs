@@ -2,6 +2,8 @@ mod delta;
 mod game;
 mod ledger;
 mod map_index;
+mod origin;
+mod request_log;
 mod users;
 mod web;
 mod wegame;
@@ -214,26 +216,20 @@ fn sync_api(app: App, op: String, h: HeaderMap, mut b: V) -> R<(V, String)> {
         && (v.get("total").is_some() || v.get("balance").is_some())
         && let Ok(id) = users::resolve(&db, &name)
     {
-        tokio::spawn(game::refresh_assets(app, id));
+        tokio::spawn(request_log::task("assets", game::refresh_assets(app, id)));
     }
     Ok((v, out))
 }
 async fn api(
     State(app): State<App>,
+    axum::Extension(site): axum::Extension<origin::Site>,
     Path(op): Path<String>,
     h: HeaderMap,
     Json(b): Json<V>,
 ) -> R<Response> {
     let host = h.get("host").and_then(|v| v.to_str().ok()).unwrap_or("");
-    let production = std::env::var_os("HAFU_HTTPS").is_some();
     let origin = h.get("origin").and_then(|v| v.to_str().ok()).unwrap_or("");
-    let trusted = if production {
-        host == "df.dn7.cn" && origin == "https://df.dn7.cn"
-    } else {
-        (host.starts_with("127.0.0.1:") || host.starts_with("localhost:"))
-            && origin == format!("http://{host}")
-    };
-    if !trusted || h.get("x-hafu").is_none_or(|v| v != "2") {
+    if !site.allows(host, origin) || h.get("x-hafu").is_none_or(|v| v != "2") {
         return Err(deny());
     }
     let mut res = if matches!(
@@ -257,7 +253,7 @@ async fn api(
             .map_err(|_| err("服务繁忙"))??;
         let mut r = Json(v).into_response();
         if !c.is_empty() {
-            let c = if production {
+            let c = if site.secure() {
                 format!("{c}; Secure")
             } else {
                 c
@@ -324,7 +320,8 @@ async fn main() {
         need(db.execute("UPDATE users SET admin=1 WHERE uid=(SELECT uid FROM names WHERE slot=0 AND name=?1) AND demo=0",[user]).unwrap()==1,"用户不存在").unwrap();
         return;
     }
-    if std::env::var_os("HAFU_HTTPS").is_some() {
+    let site = origin::Site::configured();
+    if site.secure() {
         let ready: bool = app
             .db()
             .unwrap()
@@ -339,6 +336,7 @@ async fn main() {
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port))
         .await
         .unwrap();
+    request_log::start(&dir);
     tokio::spawn(game::worker(app.clone()));
     for index in [map_index::Index::Maps, map_index::Index::Agents] {
         tokio::spawn(map_index::worker(app.clone(), index));
@@ -357,7 +355,9 @@ async fn main() {
                 Html(include_str!("../web/index.html")),
             )
         }))
+        .layer(axum::Extension(site))
         .layer(DefaultBodyLimit::max(65536))
+        .layer(axum::middleware::from_fn(request_log::incoming))
         .with_state(app);
     println!("HAFU Beta 2.2 · http://127.0.0.1:{port}");
     axum::serve(listener, router).await.unwrap();

@@ -1,0 +1,10 @@
+[Unit]
+Description=Renew HAFU IP certificate and reload Caddy
+Wants=network-online.target
+After=network-online.target caddy.service
+
+[Service]
+Type=oneshot
+UMask=0077
+ExecStart=/opt/hafu-certbot/bin/certbot renew --cert-name hafu-ip --quiet --no-random-sleep-on-renew
+ExecStart=/usr/local/sbin/hafu-cert-install

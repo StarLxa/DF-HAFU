@@ -374,14 +374,13 @@ fn cookie_updates(
     Some((cookie, deadlines))
 }
 
-async fn send(request: RequestBuilder) -> Result<Response, Failure> {
-    Ok(request
-        .send()
+async fn send(request: RequestBuilder) -> Result<crate::request_log::LoggedResponse, Failure> {
+    Ok(crate::request_log::send(request)
         .await
         .map_err(|_| "WeGame 连接失败，请重试")?)
 }
 
-async fn response_json(response: Response) -> Result<Value, Failure> {
+async fn response_json(response: crate::request_log::LoggedResponse) -> Result<Value, Failure> {
     if response.status().as_u16() == 429 {
         return Err("请求受限".into());
     }
@@ -413,7 +412,7 @@ impl WeGameRequest<'_> {
         client: &Client,
         core: &str,
         mut session: Option<QqLogin>,
-    ) -> Result<(Response, Option<QqLogin>), Failure> {
+    ) -> Result<(crate::request_log::LoggedResponse, Option<QqLogin>), Failure> {
         let path = match self {
             Self::Battle { method, .. } => format!("/api/v1/wegame.pallas.dfm.DfmBattle/{method}"),
             Self::Verify(_) => {
@@ -505,7 +504,7 @@ pub async fn candidate(
     if qq.uin.is_empty() || !qq.uin.bytes().all(|n| n.is_ascii_digit()) {
         return Err("QQ 身份无效".into());
     }
-    qq.check_web(client, &cookie, true).await?;
+    qq.check_web(client, &cookie, true, None).await?;
     let data = request(
         None,
         client,
@@ -564,7 +563,7 @@ impl Session<'_> {
             *self.auth.diagnostics.events.entry(k.into()).or_default() += 1;
         }
     }
-    pub async fn prepare(&mut self) -> Result<(), Failure> {
+    pub async fn prepare(&mut self) -> Result<Option<Value>, Failure> {
         match self.auth.prepare(&self.app.client, false).await {
             Err("授权失效") => {
                 self.auth.expired_at.get_or_insert_with(crate::now);
@@ -598,6 +597,7 @@ impl Session<'_> {
                                     &self.app.client,
                                     &cookie,
                                     next.as_mut(),
+                                    None,
                                 ))
                                 .await
                                 .is_ok();

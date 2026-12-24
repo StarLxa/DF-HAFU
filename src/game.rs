@@ -194,9 +194,9 @@ pub async fn action(app: App, op: &str, v: &V, h: &HeaderMap) -> R<V> {
     tx.commit()?;
     drop(_lock);
     let bg = app.clone();
-    tokio::spawn(async move {
+    tokio::spawn(crate::request_log::task("authorized", async move {
         let _ = sync(&bg, id, Trigger::Authorized).await;
-    });
+    }));
     Ok(json!({}))
 }
 pub async fn worker(app: App) {

@@ -1061,7 +1061,7 @@ async function action(act) {
     select.dispatchEvent(new Event("input", { bubbles: true }));
     return;
   }
-  if (a === "days" || a === "chartMode") {
+  if (a === "days") {
     switchChart(view, arg);
     return;
   }

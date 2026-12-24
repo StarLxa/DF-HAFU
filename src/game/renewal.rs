@@ -7,13 +7,13 @@ pub fn dispatch(app: &App, db: &Connection) -> R<()> {
     for row in st.query_map([], |r| r.get::<_, i64>(0))? {
         let id = row?;
         let bg = app.clone();
-        tokio::spawn(async move {
+        tokio::spawn(crate::request_log::task("maintenance", async move {
             if let Err(e) = run(&bg, id, "自动维护").await
                 && e.0 != 409
             {
                 eprintln!("授权维护 UID {id} 失败 {}", e.0);
             }
-        });
+        }));
     }
     Ok(())
 }
@@ -216,7 +216,7 @@ async fn validated_rotation_and_rollback() {
     static ORDER: std::sync::Mutex<Vec<(&str, std::time::Instant)>> =
         std::sync::Mutex::new(Vec::new());
     fn note(step: &'static str) {
-        if MODE.load(Ordering::SeqCst) == 15 {
+        if MODE.load(Ordering::SeqCst) >= 15 {
             ORDER
                 .lock()
                 .unwrap()
@@ -242,6 +242,14 @@ async fn validated_rotation_and_rollback() {
         let mut response=json!({"result":"1","data":{"tgpid":"123","uin":456,"biz_init_time":12345,"biz_valid_time":7200,"biz_refresh_time":"3000"}});
         if mode>=6 {
             headers.insert("set-cookie","tgp_biz_ticket=web-secret; Path=/; Secure; HttpOnly".parse().unwrap());
+            if mode>=16 {
+                response["data"].as_object_mut().unwrap().remove("uin");
+                headers.append("set-cookie","p_skey=unverified; Path=/; Secure".parse().unwrap());
+                if mode==18 {response["data"]["tgpid"]=json!("999");}
+                if mode==19 {response["data"]["uin"]=json!(null);}
+                if mode==20 {response["data"].as_object_mut().unwrap().remove("tgpid");}
+                if mode==22 {headers.insert("set-cookie","tgp_biz_ticket=web-secret; Path=/api/v1/wegame.pallas.dfm.DfmBattle/GetBattleList; Secure".parse().unwrap());}
+            }
             match mode {
                 7 => response["data"]["uin"]=json!(999),
                 8 => response["data"]["tgpid"]=json!(888),
@@ -288,7 +296,12 @@ async fn validated_rotation_and_rollback() {
         if mode==0 && cookie.contains("initial") {
             return (headers,Json(json!({"result":{"error_code":8025004}})));
         }
-        if mode==6 { assert!(cookie.contains("tgp_biz_ticket=web-secret")); }
+        if matches!(mode,6|16|17) { assert!(cookie.contains("tgp_biz_ticket=web-secret")); }
+        if mode>=16 { assert!(!cookie.contains("unverified")); }
+        if mode==21 && cookie.contains("tgp_biz_ticket=web-secret") {
+            return (headers,Json(json!({"result":{"error_code":8025004}})));
+        }
+        let wrong = wrong || mode==17;
         if cookie.contains("initial") && (mode==4 || mode==5) {
             let ticket=if MODE.load(Ordering::SeqCst)==4{"test2"}else{"valid"};
             headers.insert("set-cookie",format!("tgp_ticket={ticket}; Path=/; Secure").parse().unwrap());
@@ -321,7 +334,9 @@ async fn validated_rotation_and_rollback() {
             assert!(h["cookie"].to_str().unwrap().contains("tgp_biz_ticket=biz-role0"));
         }
         let mode=MODE.load(Ordering::SeqCst);
-        if mode==6 { assert!(h["cookie"].to_str().unwrap().contains("tgp_biz_ticket=web-secret")); }
+        if mode>=16 {note("list");}
+        if matches!(mode,6|16) { assert!(h["cookie"].to_str().unwrap().contains("tgp_biz_ticket=web-secret")); }
+        if (19..=22).contains(&mode) {assert!(h["cookie"].to_str().unwrap().contains("tgp_biz_ticket=previous"));}
         if mode==13 {return Json(json!({"result":{"error_code":8000022}}));}
         if mode==14 {return Json(json!({"bad":"unexpected"}));}
         Json(match h["cookie"].to_str().unwrap(){
@@ -553,6 +568,69 @@ async fn validated_rotation_and_rollback() {
             .collect::<Vec<_>>(),
         ["check", "role", "first"]
     );
+    // A later checklogin can return a business cookie and tgpid without uin.
+    // Exercise both maintenance and sync, including persistence and fallback.
+    let mut bound = game.clone();
+    bound["qq"]["session"]["tgp_biz_ticket"] = json!(["previous", null]);
+    bound["qq"]["paths"] = json!({"tgp_biz_ticket":"/"});
+    for mode in [16, 17, 18, 19, 20, 21, 22] {
+        MODE.store(mode, Ordering::SeqCst);
+        ORDER.lock().unwrap().clear();
+        db.execute(
+            "UPDATE users SET game=?,stats='{}',verified=0 WHERE uid=2",
+            [bound.to_string()],
+        )
+        .unwrap();
+        let report = run(&app, 2, "检查").await.unwrap();
+        assert_eq!(report["ok"], !matches!(mode, 17 | 18), "mode {mode}");
+        let saved = parse(
+            db.query_row("SELECT game FROM users WHERE uid=2", [], |r| r.get(0))
+                .unwrap(),
+        );
+        assert_eq!(
+            saved["qq"]["session"]["tgp_biz_ticket"][0],
+            if mode == 16 { "web-secret" } else { "previous" },
+            "mode {mode}"
+        );
+        assert_eq!(saved["qq"]["p_skey"], "dummy");
+        assert!(saved["expired_at"].is_null());
+        let order = ORDER
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|v| v.0)
+            .collect::<Vec<_>>();
+        let expected: &[&str] = match mode {
+            17 => &["check", "role"],
+            18 => &["check"],
+            21 => &["check", "role", "role", "list"],
+            _ => &["check", "role", "list"],
+        };
+        assert_eq!(order, expected, "mode {mode}");
+    }
+    MODE.store(16, Ordering::SeqCst);
+    ORDER.lock().unwrap().clear();
+    db.execute(
+        "UPDATE users SET game=?,stats='{}' WHERE uid=2",
+        [bound.to_string()],
+    )
+    .unwrap();
+    let synced = super::sync(&app, 2, Trigger::Authorized).await.unwrap();
+    assert_eq!(synced["ok"], true);
+    assert_eq!(synced["web"]["check"]["change"], "已更换");
+    assert_eq!(
+        ORDER
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|v| v.0)
+            .collect::<Vec<_>>(),
+        ["check", "role", "list"]
+    );
+    let mut unbound: wegame::Account = serde_json::from_value(game.clone()).unwrap();
+    assert!(unbound.prepare(&app.client, true).await.unwrap().is_none());
+    assert_eq!(unbound.status()["web"]["available"], false);
+    assert_eq!(EXCHANGES.load(Ordering::SeqCst), 5);
     server.abort();
     drop(db);
     std::fs::remove_file(path).unwrap();

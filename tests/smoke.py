@@ -26,6 +26,8 @@ def run(folder):
         with sqlite3.connect(db) as c:return c.execute(q,args).fetchall()
     p=start()
     try:
+        urllib.request.urlopen(urllib.request.Request(base+'/u/private-example?token=secret-query',
+            headers={'Authorization':'Bearer secret-key','Cookie':'hafu=private-cookie'})).close()
         a,b,public=session(),session(),session()
         creds=dict(password='protected-test',repeat='protected-test',q1='first pet',q2='second pet',a1='orange',a2='cat')
         assert a('register',name='Alpha',**creds)['uid']==10001
@@ -172,6 +174,20 @@ def run(folder):
         assert sql('PRAGMA quick_check')==[('ok',)] and not sql('pragma foreign_key_check')
         assert not sql('select * from users where uid=10002')
         public('available',name='beta')
+        for _ in range(100):
+            files=list((f/'logs').glob('*.log'))
+            raw=''.join(log.read_text() for log in files)
+            if '"/api/available"' in raw and raw.endswith('\n'):break
+            time.sleep(.02)
+        entries=[json.loads(line) for line in raw.splitlines()]
+        assert len(entries)>100 and len({row['trace'] for row in entries})==len(entries)
+        assert all(row['direction']=='in' and row['ms']>=0 and row['at'].endswith('+08:00') for row in entries)
+        assert any(row['endpoint']=='/u/{name}' for row in entries)
+        assert any(row['endpoint']=='/api/me' and row['status']==401 for row in entries)
+        assert all(x not in raw for x in ['private-example','secret-query','secret-key','private-cookie','protected-test','first pet','reset-me-now'])
+        assert all(log.stat().st_mode&0o777==0o600 for log in files)
+        assert (f/'logs').stat().st_mode&0o777==0o700
+        print('PASS request logging, redaction, permissions and append after restart')
         print('PASS recovery, revocation, suspension, cancellation, deletion, backup and restore')
     finally:p.terminate();p.wait()
 with tempfile.TemporaryDirectory(prefix='hafu-test-') as t:run(t)
