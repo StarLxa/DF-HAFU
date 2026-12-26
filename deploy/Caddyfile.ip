@@ -21,7 +21,7 @@ http://{$HAFU_HTTPS_HOST} {
 		header {
 			X-Content-Type-Options nosniff
 			Referrer-Policy no-referrer
-			X-Frame-Options DENY
+			-X-Frame-Options
 		}
 		reverse_proxy 127.0.0.1:3210
 	}

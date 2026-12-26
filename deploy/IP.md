@@ -2,6 +2,10 @@
 
 适用于独立的 Linux 服务器。将示例 IP `192.0.2.1` 换成固定公网 IPv4。开放 TCP 80、443，保持 HAFU 仅监听回环地址。以下配置使用 Caddy 和独立环境中的 Certbot 5.4 或更高版本，证书名统一为 `hafu-ip`。参见 [Let's Encrypt 的 IP 证书说明](https://letsencrypt.org/2026/03/11/shorter-certs-certbot)。
 
+## iframe 嵌入
+
+当前 IP 站点的 Caddy 配置通过 `-X-Frame-Options` 移除上游的嵌入限制，允许任意来源嵌入全站，包括登录和管理页面。此配置存在点击劫持风险。登录会话仍使用 `SameSite=Strict`，跨站 iframe 可能需要在独立窗口登录和操作后台。如要恢复禁止嵌入，将该行改回 `X-Frame-Options DENY` 并重载 Caddy。
+
 ## 初次部署
 
 1. 安装 Caddy、Python venv 和系统信任库。在 `/opt/hafu-certbot` 建立 venv 并安装 Certbot。创建 `/var/www/hafu-acme`，让 Caddy 用户可读取。首次申请前用以下临时 Caddyfile 提供 HTTP 验证，重载 Caddy。
