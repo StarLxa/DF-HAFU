@@ -50,6 +50,17 @@ textarea {
   font: inherit;
   color: inherit;
 }
+/* Suppress double-tap zoom on controls while keeping pinch zoom available. */
+button,
+a[href],
+[role="button"],
+summary,
+.pager,
+.durations,
+.segments,
+.actions {
+  touch-action: manipulation;
+}
 button,
 .btn {
   cursor: pointer;

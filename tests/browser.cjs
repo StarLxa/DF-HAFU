@@ -108,6 +108,24 @@ process.on("exit", () => server.kill());
       await p.waitForFunction(() =>
         document.querySelector(".pager").innerText.includes("第 2"),
       );
+      // Paging rebuilds the board, including each button and its hit area.
+      for (const selector of [
+        ".pager",
+        "[data-act=next]",
+        ".durations",
+        ".durations [aria-pressed=true]",
+        "[data-act=flip]",
+        ".actions a[href='/dashboard']",
+      ]) {
+        assert.equal(
+          await p
+            .locator(selector)
+            .first()
+            .evaluate((el) => getComputedStyle(el).touchAction),
+          "manipulation",
+          selector,
+        );
+      }
     }
     // Use a fixed loss and a missing day to check both series and period boundaries.
     await p.setViewportSize({ width: 320, height: 568 });
