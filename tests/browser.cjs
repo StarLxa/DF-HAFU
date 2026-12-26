@@ -127,6 +127,48 @@ process.on("exit", () => server.kill());
         );
       }
     }
+    // Hit the chevron stroke, then keep tapping the disabled first-page arrow.
+    const phone = await browser.newPage({
+      viewport: { width: 390, height: 844 },
+      isMobile: true,
+      hasTouch: true,
+    });
+    phone.setDefaultTimeout(5000);
+    await phone.goto(base + "/u/demo");
+    const arrow = phone.locator("[data-act=prev]");
+    await arrow.waitFor();
+    await phone.waitForTimeout(300);
+    for (const n of [2, 3]) {
+      await phone.locator("[data-act=next]").tap();
+      await phone.waitForSelector(`.pager:has-text("第 ${n} /")`);
+    }
+    const pages = [];
+    phone.on("request", (r) => {
+      if (r.url().endsWith("/api/view")) pages.push(r.postDataJSON().page);
+    });
+    const { x, y } = await arrow.evaluate((el) => {
+      const rect = el.getBoundingClientRect();
+      return { x: rect.x + rect.width / 2 - 2, y: rect.y + rect.height / 2 };
+    });
+    await phone.evaluate(() => {
+      window.pagerTaps = [];
+      document.addEventListener("touchend", (e) => {
+        window.pagerTaps.push([e.target.tagName, e.defaultPrevented]);
+      });
+    });
+    for (const n of [2, 1, 1, 1]) {
+      await phone.touchscreen.tap(x, y);
+      await phone.waitForSelector(`.pager:has-text("第 ${n} /")`);
+    }
+    assert(await arrow.isDisabled());
+    assert.deepEqual(pages, [2, 1]);
+    assert.deepEqual(
+      await phone.evaluate(() => window.pagerTaps),
+      Array(4).fill(["BUTTON", true]),
+    );
+    assert.equal(await phone.evaluate(() => visualViewport.scale), 1);
+    await phone.close();
+
     // Use a fixed loss and a missing day to check both series and period boundaries.
     await p.setViewportSize({ width: 320, height: 568 });
     await p.route("**/api/view", async (route) => {

@@ -2668,10 +2668,28 @@ dd {
   font-size: 12px;
 }
 .pager .ico {
+  position: relative;
+  -webkit-user-select: none;
+  user-select: none;
   background: #ffffff03;
   border-color: #303c48;
   width: 32px;
   height: 32px;
+}
+/* Give the arrow and its stroke a single target, even at the page limit. */
+.pager .ico svg {
+  pointer-events: none;
+}
+@media (any-pointer: coarse) {
+  .pager .ico::after {
+    content: "";
+    position: absolute;
+    width: 44px;
+    height: 44px;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+  }
 }
 .pager .ico:hover {
   border-color: var(--mint);

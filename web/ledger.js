@@ -273,6 +273,63 @@ function table(v, manage = false) {
     .join("");
   return `<table><thead><tr><th>北京时间</th><th>地图</th><th>撤离</th><th>收益</th><th>净收益</th><th>计入状态</th></tr></thead><tbody>${body}</tbody></table>${rows.length ? "" : blank("暂无战绩")}`;
 }
+// Bind to the pager itself so ordinary page gestures stay native. A touch
+// that starts on a busy/disabled arrow must never activate its replacement.
+export function bindPagerTaps() {
+  const bar = $(".pager");
+  if (!bar) return;
+  let tap;
+  const cancel = () => {
+    tap = null;
+  };
+  const moved = (t) =>
+    t.identifier !== tap.id ||
+    Math.hypot(t.clientX - tap.x, t.clientY - tap.y) > 10;
+  bar.addEventListener(
+    "touchstart",
+    (e) => {
+      const button = e.target.closest("button[data-act]");
+      const t = e.touches[0];
+      tap =
+        button && e.touches.length === 1
+          ? {
+              button,
+              enabled: !button.disabled,
+              id: t.identifier,
+              x: t.clientX,
+              y: t.clientY,
+            }
+          : null;
+    },
+    { passive: true },
+  );
+  bar.addEventListener(
+    "touchmove",
+    (e) => {
+      if (tap && (e.touches.length !== 1 || moved(e.touches[0]))) cancel();
+    },
+    { passive: true },
+  );
+  bar.addEventListener("touchcancel", cancel);
+  bar.addEventListener(
+    "touchend",
+    (e) => {
+      if (!tap) return;
+      const { button, enabled } = tap;
+      const single =
+        !e.touches.length &&
+        e.changedTouches.length === 1 &&
+        !moved(e.changedTouches[0]);
+      cancel();
+      if (!single || !e.cancelable || e.defaultPrevented) return;
+      // Suppress Safari's native double-tap and synthesized click together.
+      e.preventDefault();
+      if (enabled && button.isConnected && !button.disabled) button.click();
+    },
+    { passive: false },
+  );
+}
+
 function pager(v, page, size) {
   const pages = Math.max(1, Math.ceil(v.count / size));
   return `<div class="pager"><button class="ico" data-act="prev" aria-label="上一页" ${page <= 1 ? "disabled" : ""}>${icon("prev")}</button><span>第 ${page} / ${pages} 页 · 共 ${v.count} 局</span><button class="ico" data-act="next" aria-label="下一页" ${page >= pages ? "disabled" : ""}>${icon("next")}</button></div>`;
