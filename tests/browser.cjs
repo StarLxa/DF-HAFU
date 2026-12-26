@@ -151,9 +151,9 @@ process.on("exit", () => server.kill());
       return { x: rect.x + rect.width / 2 - 2, y: rect.y + rect.height / 2 };
     });
     await phone.evaluate(() => {
-      window.pagerTaps = [];
+      window.controlTaps = [];
       document.addEventListener("touchend", (e) => {
-        window.pagerTaps.push([e.target.tagName, e.defaultPrevented]);
+        window.controlTaps.push([e.target.tagName, e.defaultPrevented]);
       });
     });
     for (const n of [2, 1, 1, 1]) {
@@ -163,11 +163,47 @@ process.on("exit", () => server.kill());
     assert(await arrow.isDisabled());
     assert.deepEqual(pages, [2, 1]);
     assert.deepEqual(
-      await phone.evaluate(() => window.pagerTaps),
+      await phone.evaluate(() => window.controlTaps),
       Array(4).fill(["BUTTON", true]),
     );
     assert.equal(await phone.evaluate(() => visualViewport.scale), 1);
-    await phone.close();
+    // Repeat through chart and metric replacements, then a separate dialog root.
+    await phone.evaluate(() => {
+      window.controlTaps = [];
+    });
+    for (const days of [14, 30, 7]) {
+      await phone.tap(`[data-act="days:${days}"]`);
+      assert.equal(await phone.locator(".sample").count(), days);
+    }
+    const flip = phone.locator("[data-act=flip]");
+    const original = await flip.innerText();
+    await flip.tap();
+    assert.notEqual(await flip.innerText(), original);
+    await flip.tap();
+    assert.equal(await flip.innerText(), original);
+    await phone.tap("[data-act=detail]");
+    await phone.tap("#modal[open] [data-act=close]");
+    assert(!(await phone.isVisible("#modal")));
+    assert.deepEqual(
+      await phone.evaluate(() => window.controlTaps),
+      Array(7).fill(["BUTTON", true]),
+    );
+    await phone.tap(".actions a[href='/dashboard']");
+    await phone.waitForSelector("#login");
+    await phone.evaluate(() => {
+      window.submitCount = 0;
+      document.querySelector("#login").addEventListener("submit", (e) => {
+        window.submitCount++;
+        e.preventDefault();
+        e.stopPropagation();
+      });
+    });
+    await phone.tap("#login button.primary");
+    assert.equal(await phone.evaluate(() => window.submitCount), 0);
+    await phone.fill("#login [name=name]", "touchtest");
+    await phone.fill("#login [name=password]", "example-only");
+    await phone.tap("#login button.primary");
+    assert.equal(await phone.evaluate(() => window.submitCount), 1);
 
     // Use a fixed loss and a missing day to check both series and period boundaries.
     await p.setViewportSize({ width: 320, height: 568 });
@@ -302,6 +338,28 @@ process.on("exit", () => server.kill());
     await p.waitForSelector("#range");
     await p.waitForSelector("[data-act=qr]");
     await shot("unbound");
+    // Exercise the personal and platform consoles with the disposable local account.
+    await phone.reload();
+    await phone.fill("#login [name=name]", n);
+    await phone.fill("#login [name=password]", pw);
+    await phone.tap("#login button.primary");
+    await phone.waitForSelector(".trend");
+    await phone.tap('[data-act="period:30"]');
+    assert.equal(
+      await phone.getAttribute('[data-act="period:30"]', "aria-pressed"),
+      "true",
+    );
+    assert.match(
+      await phone.innerText(".trend .nodata"),
+      /近 30 天暂无常规对局/,
+    );
+    await phone.goto(base + "/admin/settings");
+    await phone.tap('[data-act="cadence:120"]');
+    assert.equal(await phone.inputValue("[name=interval]"), "120");
+    await phone.tap("[data-act=resetConfig]");
+    assert.equal(await phone.inputValue("[name=interval]"), "60");
+    assert(await phone.isDisabled("#config button.primary"));
+    await phone.close();
     let expired = false;
     await p.route("**/api/me", async (route) => {
       const response = await route.fetch();

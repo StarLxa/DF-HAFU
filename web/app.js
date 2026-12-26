@@ -11,12 +11,12 @@ import {
   closeWhy,
   table,
   pager,
-  bindPagerTaps,
 } from "./ledger.js";
 import {
   $,
   root,
   modal,
+  bindControlTaps,
   path,
   esc,
   icon,
@@ -225,7 +225,6 @@ async function publicPage() {
     page = v.page || 1;
     document.title = v.title + " · HAFU";
     root.innerHTML = board(v, page, size);
-    bindPagerTaps();
     const box = $(".bodyrows");
     if (box) {
       const available =
@@ -245,7 +244,6 @@ async function publicPage() {
         view = data;
         page = data.page || 1;
         root.innerHTML = board(data, page, size);
-        bindPagerTaps();
         $(".bodyrows")?.style.setProperty(
           "--rh",
           Math.floor(available / actual) + "px",
@@ -924,7 +922,6 @@ async function dashboard() {
       ? btn("完成 WeGame 安全验证", "verify", "primary")
       : "") + html,
   );
-  bindPagerTaps();
   sync.render(view);
   const g = view.goal;
   if (
@@ -1532,6 +1529,7 @@ window.addEventListener("pageshow", (ev) => {
 window.addEventListener("storage", (ev) => {
   if (ev.key === "hafu.logout") location.reload();
 });
+bindControlTaps();
 main().catch((e) =>
   authPage("暂时无法加载", `<p>${esc(e.message)}</p>` + link("/", "返回首页")),
 );

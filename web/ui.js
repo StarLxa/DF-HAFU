@@ -14,6 +14,72 @@ const $ = (s) => document.querySelector(s),
           "'": "&#39;",
         })[t],
     );
+
+// Delegate once so rerendered controls and dialogs share the same tap handling.
+export function bindControlTaps() {
+  const selector = 'button, [role="button"], a[href], summary';
+  const disabled = (el) =>
+    el.disabled ||
+    el.matches(':disabled, [aria-disabled="true"], [aria-busy="true"]');
+  let tap;
+  const cancel = () => {
+    tap = null;
+  };
+  const moved = (point) =>
+    point.identifier !== tap.id ||
+    Math.hypot(point.clientX - tap.x, point.clientY - tap.y) > 10;
+
+  document.addEventListener(
+    "touchstart",
+    (e) => {
+      cancel();
+      if (e.touches.length !== 1 || e.defaultPrevented) return;
+      const control = e.target.closest(selector);
+      if (!control || !(root.contains(control) || modal.contains(control)))
+        return;
+      const t = e.touches[0];
+      tap = {
+        control,
+        enabled: !disabled(control),
+        id: t.identifier,
+        x: t.clientX,
+        y: t.clientY,
+        at: e.timeStamp,
+      };
+    },
+    { passive: true },
+  );
+  document.addEventListener(
+    "touchmove",
+    (e) => {
+      if (tap && (e.touches.length !== 1 || moved(e.touches[0]))) cancel();
+    },
+    { passive: true },
+  );
+  document.addEventListener("touchcancel", cancel);
+  document.addEventListener(
+    "touchend",
+    (e) => {
+      if (!tap) return;
+      const { control, enabled, at } = tap;
+      const single =
+        !e.touches.length &&
+        e.changedTouches.length === 1 &&
+        !moved(e.changedTouches[0]) &&
+        e.target.closest(selector) === control;
+      cancel();
+      if (!single || !e.cancelable || e.defaultPrevented) return;
+      // Long presses on links belong to the browser's context menu.
+      if (control.matches("a[href]") && e.timeStamp - at >= 500) return;
+      // Cancel the native double-tap and synthesized click together. Use the
+      // existing click path for keyboard parity, form validation and busy guards.
+      e.preventDefault();
+      if (enabled && control.isConnected && !disabled(control)) control.click();
+    },
+    { passive: false },
+  );
+}
+
 const icons = {
   expand: "M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5",
   shrink: "M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5",

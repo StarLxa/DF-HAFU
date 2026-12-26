@@ -62,6 +62,18 @@ summary,
   touch-action: manipulation;
 }
 button,
+[role="button"],
+.btn,
+summary {
+  -webkit-user-select: none;
+  user-select: none;
+}
+/* Decorative icons and button text share the control's touch target. */
+:is(button, [role="button"], .btn, summary) *,
+a[href] :is(svg, img) {
+  pointer-events: none;
+}
+button,
 .btn {
   cursor: pointer;
   border: 1px solid #314352;
@@ -136,6 +148,7 @@ small {
   padding: 6px 11px;
 }
 .ico {
+  position: relative;
   width: 35px;
   height: 35px;
   padding: 0;
@@ -2668,27 +2681,25 @@ dd {
   font-size: 12px;
 }
 .pager .ico {
-  position: relative;
-  -webkit-user-select: none;
-  user-select: none;
   background: #ffffff03;
   border-color: #303c48;
   width: 32px;
   height: 32px;
 }
-/* Give the arrow and its stroke a single target, even at the page limit. */
-.pager .ico svg {
-  pointer-events: none;
-}
 @media (any-pointer: coarse) {
-  .pager .ico::after {
+  /* Grow compact icon targets only into available space between controls. */
+  .ico::after {
     content: "";
     position: absolute;
-    width: 44px;
-    height: 44px;
+    width: min(44px, 100% + 6px);
+    height: min(44px, 100% + 8px);
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
+  }
+  .pager .ico::after {
+    width: 44px;
+    height: 44px;
   }
 }
 .pager .ico:hover {
