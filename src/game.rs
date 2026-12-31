@@ -2,7 +2,7 @@ mod battles;
 #[cfg(test)]
 use battles::store;
 use battles::{Trigger, sync};
-pub(crate) use battles::{refresh_assets, visit_due};
+pub(crate) use battles::{refresh_assets, sync_wait_ms, visit_due};
 pub mod renewal;
 use super::*;
 pub struct Flow {
@@ -108,9 +108,34 @@ pub async fn action(app: App, op: &str, v: &V, h: &HeaderMap) -> R<V> {
         };
         drop(db);
         let result = sync(&app, id, trigger).await?;
-        return Ok(
-            json!({"skipped":result["skipped"]==true,"required":result["required"]==true&&(viewer==id||s["verify"]==true),"added":if viewer==id||s["games"]==true{result["added"].clone()}else{V::Null},"ok":result["ok"],"message":if result["ok"]==true{"同步完成"}else{"暂时无法同步，请账本所有者检查授权"}}),
-        );
+        let skipped = result["skipped"] == true;
+        let expired = result["expired"].is_number();
+        let message = if skipped {
+            "无需重复同步"
+        } else if result["ok"] == true {
+            "同步完成"
+        } else if result["required"] == true {
+            "等待安全验证"
+        } else if expired {
+            if viewer == id {
+                "游戏授权已过期，请重新扫码"
+            } else {
+                "游戏授权已过期，请联系账本所有者"
+            }
+        } else if num(&result, "limitedUntil") > now() {
+            "腾讯请求受限，请稍后重试"
+        } else {
+            "战绩暂时无法更新，请稍后重试"
+        };
+        return Ok(json!({
+            "skipped":skipped,
+            "syncWaitMs":sync_wait_ms(&app.db()?, id)?,
+            "required":result["required"]==true && (viewer==id || s["verify"]==true),
+            "added":if viewer==id || s["games"]==true {result["added"].clone()} else {V::Null},
+            "ok":result["ok"],
+            "expired":expired,
+            "message":message
+        }));
     }
     let sid = txt(v, "sessionId").to_owned();
     if op == "qr" {
@@ -220,6 +245,54 @@ fn tick(app: &App) -> R<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[tokio::test]
+    async fn cooldown_is_shared_across_names_and_never_extends_on_retry() {
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(".local/tmp")
+            .join(random());
+        std::fs::create_dir_all(&folder).unwrap();
+        let app = setup(folder.join("test.sqlite3"), false).unwrap();
+        let db = app.db().unwrap();
+        db.execute_batch("INSERT INTO users(uid,password,security,settings,first_day,game,last_sync,last_ok) VALUES(2,'','{}','{}',0,'{}',unixepoch()-8,unixepoch()-8);
+            INSERT INTO names VALUES('primary',2,0),('alias',2,1);").unwrap();
+        let mut settings = users::default_settings("test");
+        settings["visibility"] = json!("public");
+        db.execute(
+            "UPDATE users SET settings=? WHERE uid=2",
+            [settings.to_string()],
+        )
+        .unwrap();
+        let h = HeaderMap::new();
+        let alias = json!({"name":"alias","entry":true});
+        let view = |viewer, request: &V| ledger::view(&db, viewer, request, &h).unwrap();
+        assert!(view(0, &alias).get("syncWaitMs").is_none());
+        settings["sync"] = json!(true);
+        db.execute(
+            "UPDATE users SET settings=? WHERE uid=2",
+            [settings.to_string()],
+        )
+        .unwrap();
+        let owner = view(2, &json!({"name":"primary","manage":true}));
+        let guest = view(0, &alias);
+        assert!(num(&owner, "syncWaitMs") <= 52_000);
+        assert!(num(&guest, "syncWaitMs") <= num(&owner, "syncWaitMs"));
+        assert_ne!(guest["autoSync"], true);
+        let reply = action(app.clone(), "sync", &alias, &h).await.unwrap();
+        assert_eq!(reply["skipped"], true);
+        assert_eq!(reply["ok"], true);
+        assert!((1..=num(&guest, "syncWaitMs")).contains(&num(&reply, "syncWaitMs")));
+        db.execute("UPDATE users SET verified=1 WHERE uid=2", [])
+            .unwrap();
+        assert_eq!(sync_wait_ms(&db, 2).unwrap(), 0);
+        assert_eq!(
+            sync(&app, 2, Trigger::Manual).await.unwrap()["required"],
+            true
+        );
+        drop(db);
+        drop(app);
+        std::fs::remove_dir_all(folder).unwrap();
+    }
+
     #[test]
     fn binding_identity_and_correction_isolation() {
         let db = Connection::open_in_memory().unwrap();

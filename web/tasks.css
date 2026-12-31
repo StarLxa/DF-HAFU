@@ -395,6 +395,14 @@
 [data-act="sync"][data-phase="done"] .icon {
   animation: syncDone 0.35s ease-out;
 }
+[data-act="sync"][data-phase="cooldown"] {
+  opacity: 1;
+  background: #15352f;
+  border-color: #225246;
+  color: var(--mint);
+  font-variant-numeric: tabular-nums;
+  cursor: default;
+}
 [data-act="sync"][data-phase="failed"] {
   color: #ffc1bd;
   background: #49282c;

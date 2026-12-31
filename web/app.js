@@ -1349,7 +1349,10 @@ document.addEventListener("submit", async (e) => {
         first: b.first || dt(me.first),
       });
       qrKey = "";
-      setTimeout(() => dashboard().catch(error), 6000);
+      setTimeout(() => {
+        sync.notifyTabs();
+        dashboard().catch(error);
+      }, 6000);
     } else if (k === "edit") {
       await api("edit", { ...b, id: view.goal.id });
     } else if (k === "goalForm") {

@@ -177,6 +177,9 @@ pub fn view(db: &Connection, viewer: i64, v: &V, h: &HeaderMap) -> R<V> {
     if v["entry"] == true && can_act("sync") && online && game::visit_due(db, id)? {
         o["autoSync"] = json!(true);
     }
+    if online && can_act("sync") {
+        o["syncWaitMs"] = json!(game::sync_wait_ms(db, id)?);
+    }
     if !online {
         o["sync"] = json!(false);
     }

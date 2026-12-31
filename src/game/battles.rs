@@ -7,6 +7,34 @@ pub(super) enum Trigger {
     Verify(String, String),
 }
 
+// Keep the client countdown and the final locked check on the same deadline.
+// Return a duration so a phone with a different clock never needs server time.
+fn wait_ms(last: i64, ok: i64, now_ms: i64) -> i64 {
+    ((last + 15).max(ok + 60) * 1000 - now_ms).max(0)
+}
+
+pub(crate) fn sync_wait_ms(db: &Connection, id: i64) -> R<i64> {
+    Ok(db.query_row(
+        "SELECT last_sync,last_ok,verified FROM users WHERE uid=?",
+        [id],
+        |r| {
+            if r.get::<_, bool>(2)? {
+                return Ok(0);
+            }
+            Ok(wait_ms(r.get(0)?, r.get(1)?, Utc::now().timestamp_millis()))
+        },
+    )?)
+}
+
+#[test]
+fn sync_wait_boundaries() {
+    assert_eq!(wait_ms(100, 100, 100_000), 60_000);
+    assert_eq!(wait_ms(100, 100, 159_999), 1);
+    assert_eq!(wait_ms(100, 100, 160_000), 0);
+    assert_eq!(wait_ms(100, 0, 100_000), 15_000);
+    assert_eq!(wait_ms(100, 0, 115_000), 0);
+}
+
 // Recheck under the per-account lock. A second tab can hold an outdated view.
 pub(crate) fn visit_due(db: &Connection, id: i64) -> R<bool> {
     Ok(db.query_row(
@@ -91,11 +119,9 @@ pub(super) async fn sync(app: &App, id: i64, trigger: Trigger) -> R<V> {
         need(required, "当前无需验证")?
     } else if required {
         return Ok(json!({"required":true,"ok":false}));
-    } else if manual && now() < i64::max(last + 15, ok + 60) {
-        return Err(ErrMsg(
-            429,
-            format!("请在 {} 秒后重试", i64::max(last + 15, ok + 60) - now()),
-        ));
+    } else if manual && wait_ms(last, ok, Utc::now().timestamp_millis()) > 0 {
+        // A stale tab may race another sync. Do not call WeGame or extend the timer.
+        return Ok(json!({"skipped":true,"ok":true}));
     }
     let latest = latest_room(&db, id, first)?;
     let mut session = wegame::Session {
