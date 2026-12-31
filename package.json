@@ -1,0 +1,8 @@
+{
+  "name": "hafu-tests",
+  "private": true,
+  "devDependencies": {
+    "playwright-core": "1.66.1",
+    "prettier": "3.10.3"
+  }
+}

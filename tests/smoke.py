@@ -190,4 +190,6 @@ def run(folder):
         print('PASS request logging, redaction, permissions and append after restart')
         print('PASS recovery, revocation, suspension, cancellation, deletion, backup and restore')
     finally:p.terminate();p.wait()
-with tempfile.TemporaryDirectory(prefix='hafu-test-') as t:run(t)
+tmp_root=pathlib.Path(__file__).resolve().parents[1]/'.local'/'tmp'
+tmp_root.mkdir(mode=0o700,parents=True,exist_ok=True)
+with tempfile.TemporaryDirectory(dir=str(tmp_root),prefix='hafu-test-') as t:run(t)

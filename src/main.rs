@@ -22,6 +22,13 @@ use serde_json::{Value as V, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, Semaphore};
 
+#[cfg(test)]
+fn test_dir() -> std::path::PathBuf {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(".local/tmp");
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
 type Failure = Box<dyn std::error::Error + Send + Sync>;
 type ApiError = (StatusCode, Json<V>);
 fn api_error(s: StatusCode, msg: impl ToString) -> ApiError {

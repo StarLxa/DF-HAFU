@@ -334,7 +334,7 @@ mod tests {
 
     #[test]
     fn midnight_and_restart_append() {
-        let dir = std::env::temp_dir().join(format!("hafu-log-{}", new_trace()));
+        let dir = crate::test_dir().join(format!("hafu-log-{}", new_trace()));
         fs::create_dir(&dir).unwrap();
         let mut writer = Daily {
             dir: dir.clone(),

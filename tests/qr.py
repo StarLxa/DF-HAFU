@@ -1,6 +1,8 @@
 """Explicit live QR check. No account scan or credentials required. Temporary user only."""
-import os, socket, subprocess, tempfile, time, urllib.request, http.cookiejar, json, secrets
-with tempfile.TemporaryDirectory(prefix="hafu-qr-") as tmp:
+import os, pathlib, socket, subprocess, tempfile, time, urllib.request, http.cookiejar, json, secrets
+tmp_root=pathlib.Path(__file__).resolve().parents[1]/'.local'/'tmp'
+tmp_root.mkdir(mode=0o700,parents=True,exist_ok=True)
+with tempfile.TemporaryDirectory(dir=str(tmp_root),prefix="hafu-qr-") as tmp:
     with socket.socket() as s:
         s.bind(("127.0.0.1",0))
         port=s.getsockname()[1]

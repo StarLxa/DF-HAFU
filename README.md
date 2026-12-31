@@ -6,10 +6,11 @@
 
 ## 快速体验
 
-安装支持 Rust 2024 edition 的工具链后，在仓库根目录运行以下命令。macOS 用户也可双击「启动 HAFU.command」。
+本项目固定使用 Rust 和 Cargo 1.100.1。下列本地命令使用 macOS 写入沙盒，安装 rustup 后，在仓库根目录执行以下命令。首次使用需安装项目内的工具链，之后可直接运行第二条命令。macOS 用户也可双击「启动 HAFU.command」。
 
 ```bash
-cargo run --locked
+./df rustup toolchain install 1.100.1 --profile minimal --component rustfmt,clippy
+./df cargo run --locked
 ```
 
 - [官网](http://127.0.0.1:3210/) · [虚构示例](http://127.0.0.1:3210/u/demo) · [注册](http://127.0.0.1:3210/register)
@@ -49,22 +50,25 @@ umask 077
 mkdir restored
 sqlite3 -readonly data/backup-示例.sqlite3 ".backup restored/hafu-v2.sqlite3"
 sqlite3 restored/hafu-v2.sqlite3 'PRAGMA integrity_check; DELETE FROM sessions; DELETE FROM tickets;'
-HAFU_DIR="$PWD/restored" HAFU_OFFLINE=1 cargo run --locked
+HAFU_DIR="$PWD/restored" HAFU_OFFLINE=1 ./df cargo run --locked
 ```
 
 ## 自动化验证
 
+在仓库根目录通过 `./df` 执行开发命令。Rust 工具链、依赖缓存和测试临时文件保存在 `.local/`，编译输出在 `target/`，Node 依赖在 `node_modules/`。这些目录均不提交。沙盒只允许在当前项目内写入。如果沙盒不可用或版本不符，入口直接退出。多条命令及输出重定向应放在 `./df /bin/bash -c` 内，避免外层 shell 提前创建文件。入口只限制它启动的进程，不影响其他终端和系统设置。
+
+新环境首次运行浏览器测试前，通过 `./df npm ci --ignore-scripts --no-audit --no-fund` 和 `./df playwright-core install webkit` 安装测试依赖。
+
 ```bash
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo test --locked
-cargo build --locked
-python3 tests/smoke.py
-npm install --prefix "$TMPDIR/hafu-browser" playwright-core
-NODE_PATH="$TMPDIR/hafu-browser/node_modules" node tests/browser.cjs
+./df cargo fmt --check
+./df cargo clippy --locked --all-targets -- -D warnings
+./df cargo test --locked
+./df cargo build --locked
+./df python3 tests/smoke.py
+./df node tests/browser.cjs
 ```
 
-测试脚本自建临时数据库和端口。浏览器测试使用 macOS Google Chrome，可用 CHROME 环境变量覆盖可执行路径。图片保存到 /tmp/hafu-b2-*.png。运行 python3 tests/qr.py 会主动向腾讯申请一次二维码并测试等待和取消，不会扫码或使用真实账号。其余自动化测试无需腾讯连接。
+测试脚本自建临时数据库和端口。浏览器测试默认使用项目内的 WebKit。图片保存到 `.local/screenshots/hafu-b2-*.png`。运行 `./df python3 tests/qr.py` 会主动向腾讯申请一次二维码并测试等待和取消，不会扫码或使用真实账号。其余自动化测试无需腾讯连接。
 
 ## 本地版边界
 
@@ -110,4 +114,4 @@ NODE_PATH="$TMPDIR/hafu-browser/node_modules" node tests/browser.cjs
 | 访问触发、同步按钮反馈、验证接续 | `web/sync.js` |
 | 平台设置、个人游戏账号、两页共用样式 | `web/platform.js`、`web/game.js`、`web/tasks.css` |
 
-前端使用浏览器原生 ES 模块，由 Rust 编译时嵌入。新增模块需在 `src/web.rs` 声明路由。修改前端后重新构建，浏览器测试读取编译出的服务。运行 `cargo test --locked`、`cargo build --locked`、`python3 tests/smoke.py` 和 `node tests/browser.cjs`。浏览器测试需要 playwright-core 和 Chrome，可用 CHROME 指定浏览器路径，测试在临时离线库中运行。
+前端使用浏览器原生 ES 模块，由 Rust 编译时嵌入。新增模块需在 `src/web.rs` 声明路由。修改前端后重新构建，浏览器测试读取编译出的服务。运行 `./df cargo test --locked`、`./df cargo build --locked`、`./df python3 tests/smoke.py` 和 `./df node tests/browser.cjs`。浏览器测试使用 Playwright 和临时离线库。

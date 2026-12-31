@@ -167,7 +167,7 @@ mod tests {
 
     #[test]
     fn keep_valid_index_after_bad_response() {
-        let path = std::env::temp_dir().join(format!("map-{}.json", crate::random()));
+        let path = crate::test_dir().join(format!("map-{}.json", crate::random()));
         let valid = r#"{"map":{"solMap":[{"mapName":"A"}],"tdmMap":[{"mapName":"B"}]},"mapDetail":[{"id":1,"name":"A"},{"id":1,"name":"A"}]}"#;
         assert_eq!(save(Index::Maps, &path, valid.as_bytes()).unwrap(), 2);
         assert!(cached_at(Index::Maps, &path).is_some());

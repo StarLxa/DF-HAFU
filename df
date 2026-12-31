@@ -1,0 +1,59 @@
+#!/bin/bash
+# Only this checkout is writable for DF commands and their child processes.
+set -euo pipefail
+cd -P "$(dirname "$0")"
+umask 077
+if [[ ! -x /usr/bin/sandbox-exec || ! -f rust-toolchain.toml || ! -f Cargo.toml ]]; then
+  echo "DF 无法启用项目写入沙盒，已停止执行。" >&2
+  exit 1
+fi
+unset BASH_ENV ENV CDPATH RUSTC_WRAPPER RUSTC_WORKSPACE_WRAPPER
+local_dir="$PWD/.local"
+export PATH="$HOME/.cargo/bin:$PWD/node_modules/.bin:$PATH"
+export HOME="$local_dir/home" XDG_CACHE_HOME="$local_dir/cache"
+export XDG_DATA_HOME="$HOME/share" XDG_CONFIG_HOME="$HOME/config" XDG_STATE_HOME="$HOME/state"
+export TMPDIR="$local_dir/tmp" TMP="$local_dir/tmp" TEMP="$local_dir/tmp"
+export CARGO_HOME="$local_dir/cargo" CARGO_TARGET_DIR="$PWD/target"
+export RUSTUP_HOME="$local_dir/rustup" RUSTUP_TOOLCHAIN=1.100.1
+export npm_config_cache="$XDG_CACHE_HOME/npm" PIP_CACHE_DIR="$XDG_CACHE_HOME/pip"
+export PYTHONPYCACHEPREFIX="$XDG_CACHE_HOME/pycache" PYTHONUSERBASE="$local_dir/python"
+export PLAYWRIGHT_BROWSERS_PATH="$local_dir/tools/safari/browsers"
+export ZIG_GLOBAL_CACHE_DIR="$XDG_CACHE_HOME/zig" ZIG_LOCAL_CACHE_DIR="$local_dir/zig-cache"
+export CLANG_MODULE_CACHE_PATH="$XDG_CACHE_HOME/clang"
+if [[ -d /Library/Developer/CommandLineTools/usr/bin ]]; then
+  export SDKROOT="${SDKROOT:-/Library/Developer/CommandLineTools/SDKs/MacOSX.sdk}"
+  export PATH="/Library/Developer/CommandLineTools/usr/bin:$PATH"
+fi
+
+# Enter the sandbox before mkdir, toolchain checks or running any project tool.
+exec /usr/bin/sandbox-exec -D "DF_ROOT=$PWD" -p '(version 1)
+(allow default)
+(deny file-write*)
+(allow file-write* (subpath (param "DF_ROOT")) (literal "/dev/null"))' /bin/bash -euo pipefail -c '
+version=$RUSTUP_TOOLCHAIN
+if ! grep -Fxq "channel = \"$version\"" rust-toolchain.toml ||
+   ! grep -Fxq "rust-version = \"$version\"" Cargo.toml; then
+  echo "工具链配置与 DF 固定版本 $version 不一致。" >&2
+  exit 1
+fi
+mkdir -p "$HOME" "$TMPDIR" "$XDG_CACHE_HOME" "$CARGO_HOME" "$RUSTUP_HOME" "$CARGO_TARGET_DIR" "$PWD/.local/screenshots"
+if [[ ${1:-} == rustup ]]; then
+  case "$*" in
+    "rustup toolchain install $version --profile minimal --component rustfmt,clippy"|"rustup show active-toolchain"|"rustup target add x86_64-unknown-linux-musl") exec "$@" ;;
+    *) echo "DF 仅允许维护 $version 工具链。" >&2; exit 1 ;;
+  esac
+fi
+tools=("$RUSTUP_HOME/toolchains/$version-"*/bin)
+if [[ ${#tools[@]} != 1 || ! -x "${tools[0]}/rustc" || ! -x "${tools[0]}/cargo" ]]; then
+  echo "请先运行 ./df rustup toolchain install $version --profile minimal --component rustfmt,clippy" >&2
+  exit 1
+fi
+export PATH="${tools[0]}:$PATH"
+export DYLD_FALLBACK_LIBRARY_PATH="${tools[0]%/bin}/lib:/usr/lib"
+export RUSTC="${tools[0]}/rustc" RUSTDOC="${tools[0]}/rustdoc"
+if [[ "$("$RUSTC" --version)" != "rustc $version "* || "$(cargo --version)" != "cargo $version "* ]]; then
+  echo "DF 需要 Rust 和 Cargo $version，已停止执行。" >&2
+  exit 1
+fi
+exec "$@"
+' df "$@"

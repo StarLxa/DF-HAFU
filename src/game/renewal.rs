@@ -346,7 +346,7 @@ async fn validated_rotation_and_rollback() {
         })
     }));
     let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let path = std::env::temp_dir().join(format!("hafu-{}.sqlite3", random()));
+    let path = crate::test_dir().join(format!("hafu-{}.sqlite3", random()));
     let app = setup(path.clone(), true).unwrap();
     let db = app.db().unwrap();
     let game = json!({"cookie":"tgp_id=123; tgp_ticket=initial","openid":"role","area":36,"account_type":1,"qq":{"uin":"456","p_skey":"dummy","session":{"uin":["o000456",null]}},"logged_in_at":1});

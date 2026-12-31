@@ -23,3 +23,6 @@ __pycache__/
 
 # Machine-specific deployment files
 /deploy/*known_hosts
+
+# Project-only dependencies, private archives and test artifacts
+/.local/

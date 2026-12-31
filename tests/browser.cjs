@@ -1,28 +1,30 @@
-const { chromium } = require("playwright-core"),
+const { chromium, webkit } = require("playwright-core"),
   assert = require("node:assert/strict");
 const fs = require("node:fs"),
-  os = require("node:os"),
   path = require("node:path"),
   { spawn } = require("node:child_process");
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), "hafu-ui-"));
+const local = path.resolve(__dirname, "../.local");
+const tmp = path.join(local, "tmp");
+const shots = path.join(local, "screenshots");
+for (const folder of [tmp, shots])
+  fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
+const dir = fs.mkdtempSync(path.join(tmp, "hafu-ui-"));
+Object.assign(process.env, { TMPDIR: dir, TEMP: dir, TMP: dir });
 const port = String(35000 + Math.floor(Math.random() * 20000)),
   base = "http://127.0.0.1:" + port;
 const server = spawn("./target/debug/hafu-beta", [], {
   env: { ...process.env, HAFU_PORT: port, HAFU_DIR: dir, HAFU_OFFLINE: "1" },
 });
-process.on("exit", () => server.kill());
+let browser;
 (async () => {
   await new Promise((resolve, reject) => {
     server.once("error", reject);
     server.once("exit", () => reject(Error("test server stopped")));
     server.stdout.once("data", resolve);
   });
-  const browser = await chromium.launch({
-    executablePath:
-      process.env.CHROME ||
-      "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-    headless: true,
-  });
+  browser = process.env.CHROME
+    ? await chromium.launch({ executablePath: process.env.CHROME, headless: true })
+    : await webkit.launch({ headless: true });
   const p = await browser.newPage({ viewport: { width: 1360, height: 860 } });
   const debug = async () => {
     console.log(p.url(), (await p.locator("body").innerText()).slice(-350));
@@ -32,7 +34,7 @@ process.on("exit", () => server.kill());
     p.on("pageerror", (e) => errors.push(e.message));
     p.setDefaultTimeout(5500);
     const shot = async (n) =>
-      p.screenshot({ path: "/tmp/hafu-b2-" + n + ".png" });
+      p.screenshot({ path: path.join(shots, "hafu-b2-" + n + ".png") });
     async function go(path, s) {
       await p.goto(base + path);
       await p.waitForSelector(s);
@@ -586,12 +588,21 @@ process.on("exit", () => server.kill());
   } catch (e) {
     await debug();
     throw e;
-  } finally {
-    await browser.close();
-    server.kill();
-    fs.rmSync(dir, { recursive: true });
   }
-})().catch((e) => {
-  console.error(e.message);
-  process.exitCode = 1;
-});
+})()
+  .finally(async () => {
+    try {
+      await browser?.close();
+    } finally {
+      if (server.pid && server.exitCode === null && !server.signalCode) {
+        const stopped = new Promise((resolve) => server.once("exit", resolve));
+        server.kill();
+        await stopped;
+      }
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
+  })
+  .catch((e) => {
+    console.error(e.message);
+    process.exitCode = 1;
+  });
